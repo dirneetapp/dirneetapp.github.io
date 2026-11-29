@@ -538,6 +538,101 @@
         container.appendChild(badge);
     }
 
+    // Sincronización en tiempo real de la Intro / Portada de la Web (Splash) desde App Admin
+    function syncWebIntro(db) {
+        const overlay = document.getElementById('introOverlay');
+        if (!overlay) return; // Solo index.html
+
+        db.collection("config").doc("web_intro").onSnapshot(function (doc) {
+            if (!doc.exists) return;
+            const data = doc.data();
+            const isEnabled = data.isEnabled !== false;
+            const displayTimeMs = ((data.displayTimeSeconds || 3) * 1000);
+            const screens = (data.screens || []).filter(function (s) {
+                return s.isActive !== false;
+            }).sort(function (a, b) {
+                return (a.order || 0) - (b.order || 0);
+            });
+
+            function finishIntro() {
+                window.__barSergiosIntroCompleted = true;
+                if (window.__introTimer) clearTimeout(window.__introTimer);
+                if (window.__fallbackIntroTimer) clearTimeout(window.__fallbackIntroTimer);
+                overlay.style.opacity = '0';
+                setTimeout(function () {
+                    overlay.style.display = 'none';
+                    document.body.style.overflow = '';
+                }, 400);
+            }
+
+            // Si el Administrador la desactivó o no hay pantallas activas:
+            if (!isEnabled || screens.length === 0) {
+                console.log("⏸️ Intro Web desactivada desde App Admin.");
+                finishIntro();
+                return;
+            }
+
+            // Si ya terminó en esta sesión de navegación, no reiniciar
+            if (window.__barSergiosIntroCompleted) return;
+
+            console.log("🎬 Sincronizando Intro Web (" + screens.length + " pantallas, " + (displayTimeMs / 1000) + "s cada una)");
+
+            // Limpiar temporizador de respaldo de index.html
+            if (window.__fallbackIntroTimer) clearTimeout(window.__fallbackIntroTimer);
+            if (window.__introTimer) clearTimeout(window.__introTimer);
+
+            overlay.innerHTML = '';
+
+            screens.forEach(function (screen, idx) {
+                const img = document.createElement('img');
+                img.id = 'dynIntroImg_' + idx;
+                const rawSrc = screen.imageBase64OrUrl || '';
+                const src = toDataUrl(rawSrc) || rawSrc || ('assets/combo' + (idx + 1) + '.jpg');
+                img.src = src;
+                img.alt = screen.name || ('Intro ' + (idx + 1));
+                img.style.position = 'absolute';
+                img.style.maxWidth = '100%';
+                img.style.maxHeight = '100%';
+                img.style.objectFit = 'contain';
+                img.style.opacity = (idx === 0) ? '1' : '0';
+                img.style.transition = 'opacity 0.6s ease';
+                overlay.appendChild(img);
+            });
+
+            // Botón Saltar Intro en vivo
+            const skipBtn = document.createElement('button');
+            skipBtn.id = 'introSkipBtn';
+            skipBtn.type = 'button';
+            skipBtn.innerHTML = 'Saltar ✕';
+            skipBtn.style.cssText = 'position: absolute; top: 18px; right: 18px; background: rgba(0,0,0,0.72); border: 1.5px solid rgba(140,255,0,0.6); color: #8cff00; font-size: 0.82rem; font-weight: 800; padding: 7px 16px; border-radius: 20px; cursor: pointer; z-index: 10002; backdrop-filter: blur(6px); letter-spacing: 0.5px; box-shadow: 0 4px 14px rgba(0,0,0,0.5);';
+            skipBtn.onclick = function (e) {
+                e.stopPropagation();
+                finishIntro();
+            };
+            overlay.appendChild(skipBtn);
+
+            // Iniciar ciclo de animación
+            let current = 0;
+
+            function showNext() {
+                if (current < screens.length - 1) {
+                    const curImg = document.getElementById('dynIntroImg_' + current);
+                    if (curImg) curImg.style.opacity = '0';
+                    current++;
+                    const nextImg = document.getElementById('dynIntroImg_' + current);
+                    if (nextImg) nextImg.style.opacity = '1';
+                    window.__introTimer = setTimeout(showNext, displayTimeMs);
+                } else {
+                    finishIntro();
+                }
+            }
+
+            window.__introTimer = setTimeout(showNext, displayTimeMs);
+        }, function (err) {
+            console.warn("Aviso Firebase Firestore Intro Web:", err.message);
+        });
+    }
+
     // Lógica principal de sincronización
     function startRealtimeSync() {
         injectStyles();
@@ -551,6 +646,7 @@
         const currentCategory = detectCurrentCategory();
 
         showLiveSyncBadge();
+        syncWebIntro(db);
 
         console.log("⚡ Bar Sergio's Realtime Sync iniciado. Categoría:", currentCategory || "GLOBAL");
 
