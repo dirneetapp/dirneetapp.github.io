@@ -73,6 +73,17 @@
             return;
         }
 
+        // Si ya hay scripts cargándose en el head, esperar a que terminen
+        if (document.querySelector('script[src*="firebase-firestore"]')) {
+            const checkInterval = setInterval(function () {
+                if (window.firebase && window.firebase.firestore) {
+                    clearInterval(checkInterval);
+                    callback();
+                }
+            }, 30);
+            return;
+        }
+
         const appScript = document.createElement('script');
         appScript.src = "https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js";
         appScript.onload = function () {
@@ -558,11 +569,18 @@
                 window.__barSergiosIntroCompleted = true;
                 if (window.__introTimer) clearTimeout(window.__introTimer);
                 if (window.__fallbackIntroTimer) clearTimeout(window.__fallbackIntroTimer);
-                overlay.style.opacity = '0';
-                setTimeout(function () {
+                if (overlay.style.display !== 'none') {
+                    overlay.style.opacity = '0';
+                    setTimeout(function () {
+                        overlay.style.display = 'none';
+                        overlay.innerHTML = '';
+                        document.body.style.overflow = '';
+                    }, 350);
+                } else {
                     overlay.style.display = 'none';
+                    overlay.innerHTML = '';
                     document.body.style.overflow = '';
-                }, 400);
+                }
             }
 
             // Si el Administrador la desactivó o no hay pantallas activas:
@@ -575,9 +593,9 @@
             // Si ya terminó en esta sesión de navegación, no reiniciar
             if (window.__barSergiosIntroCompleted) return;
 
-            console.log("🎬 Sincronizando Intro Web (" + screens.length + " pantallas, " + (displayTimeMs / 1000) + "s cada una)");
+            console.log("🎬 Sincronizando Intro Web (" + screens.length + " pantallas activas, " + (displayTimeMs / 1000) + "s cada una)");
 
-            // Limpiar temporizador de respaldo de index.html
+            // Limpiar temporizadores previos
             if (window.__fallbackIntroTimer) clearTimeout(window.__fallbackIntroTimer);
             if (window.__introTimer) clearTimeout(window.__introTimer);
 
@@ -610,6 +628,12 @@
                 finishIntro();
             };
             overlay.appendChild(skipBtn);
+
+            // Mostrar el overlay dinámico únicamente con las pantallas activas
+            document.body.style.overflow = 'hidden';
+            overlay.style.display = 'flex';
+            void overlay.offsetWidth; // Forzar reflow para que la animación de opacidad sea suave
+            overlay.style.opacity = '1';
 
             // Iniciar ciclo de animación
             let current = 0;
