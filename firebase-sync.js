@@ -696,6 +696,7 @@
                         id: String(f.id).trim(),
                         name: String(f.name).trim(),
                         iconEmoji: f.iconEmoji ? String(f.iconEmoji) : '🍽️',
+                        imageBase64: f.imageBase64 ? String(f.imageBase64).trim() : '',
                         order: typeof f.order === 'number' ? f.order : idx
                     };
                 })
@@ -775,7 +776,19 @@
                     const std = STANDARD_FAMILIES[fam.id];
                     let card = std && existingCardsById[std.cardId] ? existingCardsById[std.cardId] : null;
 
+                    const customImgUrl = toDataUrl(fam.imageBase64);
+
                     if (card) {
+                        // Actualizar imagen de portada si se subió una personalizada desde App Admin
+                        const cardImg = card.querySelector('.category-card-image');
+                        if (cardImg) {
+                            if (customImgUrl) {
+                                cardImg.src = customImgUrl;
+                            } else if (std && std.img) {
+                                cardImg.src = std.img;
+                            }
+                            cardImg.alt = fam.name;
+                        }
                         // Actualizar título si fue renombrada en Admin
                         const titleDiv = card.querySelector('.category-card-title');
                         if (titleDiv) {
@@ -794,14 +807,25 @@
                         card.href = getFamilyUrl(fam);
                         card.className = 'category-card';
                         card.id = 'card-dyn-' + fam.id.toLowerCase();
-                        card.innerHTML =
-                            '<div class="category-card-img-wrapper" style="display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg, #1b1f2a 0%, #2a1822 55%, #162417 100%);">' +
-                            '  <span style="font-size:4.2rem;filter:drop-shadow(0 6px 16px rgba(0,0,0,0.6));">' + escapeHtml(fam.iconEmoji) + '</span>' +
-                            '  <div class="category-card-overlay"></div>' +
-                            '</div>' +
-                            '<div class="category-card-title">' + escapeHtml(fam.name) + '</div>' +
-                            '<div class="category-card-description"></div>' +
-                            '<span class="category-card-arrow">→</span>';
+                        if (customImgUrl) {
+                            card.innerHTML =
+                                '<div class="category-card-img-wrapper">' +
+                                '  <img src="' + customImgUrl + '" alt="' + escapeHtml(fam.name) + '" class="category-card-image" loading="lazy">' +
+                                '  <div class="category-card-overlay"></div>' +
+                                '</div>' +
+                                '<div class="category-card-title">' + escapeHtml(fam.name) + '</div>' +
+                                '<div class="category-card-description"></div>' +
+                                '<span class="category-card-arrow">→</span>';
+                        } else {
+                            card.innerHTML =
+                                '<div class="category-card-img-wrapper" style="display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg, #1b1f2a 0%, #2a1822 55%, #162417 100%);">' +
+                                '  <span style="font-size:4.2rem;filter:drop-shadow(0 6px 16px rgba(0,0,0,0.6));">' + escapeHtml(fam.iconEmoji) + '</span>' +
+                                '  <div class="category-card-overlay"></div>' +
+                                '</div>' +
+                                '<div class="category-card-title">' + escapeHtml(fam.name) + '</div>' +
+                                '<div class="category-card-description"></div>' +
+                                '<span class="category-card-arrow">→</span>';
+                        }
                     }
 
                     if (rouletteCard) {
