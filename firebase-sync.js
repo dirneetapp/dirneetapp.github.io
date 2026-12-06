@@ -19,8 +19,32 @@
         appId: "1:301179739189:android:88c517a07bcbd742cae57c"
     };
 
-    // Mapeo del archivo HTML a la categoría de Firestore
+    // Mapeo de las 10 familias estándar a sus archivos HTML, portadas y tarjetas
+    const STANDARD_FAMILIES = {
+        DESAYUNOS: { href: 'Desayunos.html', img: 'assets/cat_Desayunos.webp', cardId: 'card-desayunos' },
+        BOCADILLOS: { href: 'Bocadillos.html', img: 'assets/cat_Bocadillos.webp', cardId: 'card-bocadillos' },
+        VERMUTS: { href: 'Vermuts.html', img: 'assets/cat_Vermuts.webp', cardId: 'card-vermuts' },
+        TAPAS: { href: 'Tapas.html', img: 'assets/cat_Tapas.webp', cardId: 'card-tapas' },
+        TORRADAS: { href: 'Torradas.html', img: 'assets/cat_Torradas.webp', cardId: 'card-torradas' },
+        TABLAS: { href: 'Tablas.html', img: 'assets/cat_Tablas.webp', cardId: 'card-tablas' },
+        PLATOS_ESPECIALES: { href: 'Platos Especiales.html', img: 'assets/cat_Platos Especiales.webp', cardId: 'card-platos-especiales' },
+        ARROZ: { href: 'Arroz.html', img: 'assets/cat_arroz.webp', cardId: 'card-arroz' },
+        CROQUETAS: { href: 'Croquetas.html', img: 'assets/cat_Croquetas.webp', cardId: 'card-croquetas' },
+        POSTRES: { href: 'Postres.html', img: 'assets/cat_Postres.webp', cardId: 'card-postres' }
+    };
+
+    function getFamilyUrl(family) {
+        const std = STANDARD_FAMILIES[family.id];
+        if (std) return std.href;
+        return 'Categoria.html?cat=' + encodeURIComponent(family.id) + '&name=' + encodeURIComponent(family.name || family.id);
+    }
+
+    // Mapeo del archivo HTML o parámetro ?cat= a la categoría/familia de Firestore
     function detectCurrentCategory() {
+        const params = new URLSearchParams(window.location.search || '');
+        const queryCat = params.get('cat');
+        if (queryCat && queryCat.trim()) return queryCat.trim();
+
         const path = decodeURIComponent((window.location.pathname || '').toLowerCase());
         if (path.includes('desayunos')) return 'DESAYUNOS';
         if (path.includes('bocadillos')) return 'BOCADILLOS';
@@ -657,6 +681,141 @@
         });
     }
 
+    // Sincronización en tiempo real de las Familias de Productos desde App Admin (config/menu_families)
+    function syncMenuFamilies(db, currentCategory) {
+        db.collection("config").doc("menu_families").onSnapshot(function (doc) {
+            if (!doc.exists) return;
+            const data = doc.data() || {};
+            const rawFamilies = Array.isArray(data.families) ? data.families : [];
+            if (rawFamilies.length === 0) return;
+
+            const families = rawFamilies
+                .filter(function (f) { return f && f.id && f.name; })
+                .map(function (f, idx) {
+                    return {
+                        id: String(f.id).trim(),
+                        name: String(f.name).trim(),
+                        iconEmoji: f.iconEmoji ? String(f.iconEmoji) : '🍽️',
+                        order: typeof f.order === 'number' ? f.order : idx
+                    };
+                })
+                .sort(function (a, b) { return a.order - b.order; });
+
+            if (families.length === 0) return;
+
+            console.log("🏷️ Familias sincronizadas en tiempo real desde App Admin:", families.length);
+
+            // 1. Actualizar título si estamos dentro de una página de categoría
+            if (currentCategory) {
+                const activeFam = families.find(function (f) { return f.id === currentCategory; });
+                if (activeFam) {
+                    const titleEl = document.querySelector('.section-title');
+                    if (titleEl) {
+                        titleEl.textContent = activeFam.iconEmoji + ' ' + activeFam.name;
+                    }
+                    document.title = "Bar Sergio's - " + activeFam.name;
+                }
+            }
+
+            // 2. Actualizar el menú lateral móvil (#mobileMenu) en todas las páginas
+            const mobileMenu = document.getElementById('mobileMenu');
+            if (mobileMenu) {
+                const closeBtn = mobileMenu.querySelector('.menu-toggle');
+                const ruletaLink = Array.from(mobileMenu.querySelectorAll('a')).find(function (a) {
+                    return (a.getAttribute('href') || '').toLowerCase().includes('ruleta');
+                });
+
+                mobileMenu.innerHTML = '';
+                if (closeBtn) {
+                    mobileMenu.appendChild(closeBtn);
+                } else {
+                    const btn = document.createElement('button');
+                    btn.className = 'menu-toggle';
+                    btn.style.cssText = 'position:absolute; top:1rem; right:1rem; border:none; background:none; font-size:2rem;';
+                    btn.textContent = '✕';
+                    btn.onclick = function () { if (window.toggleMenu) window.toggleMenu(); };
+                    mobileMenu.appendChild(btn);
+                }
+
+                families.forEach(function (fam) {
+                    const a = document.createElement('a');
+                    a.href = getFamilyUrl(fam);
+                    a.className = 'mobile-menu-link' + (currentCategory === fam.id ? ' active' : '');
+                    a.textContent = fam.iconEmoji + ' ' + fam.name;
+                    mobileMenu.appendChild(a);
+                });
+
+                if (ruletaLink) {
+                    mobileMenu.appendChild(ruletaLink);
+                } else {
+                    const rl = document.createElement('a');
+                    rl.href = 'ruleta.html';
+                    rl.className = 'mobile-menu-link';
+                    rl.style.cssText = 'color: #c084fc; font-weight: 600;';
+                    rl.textContent = '🎰 Ruleta Indecisos';
+                    mobileMenu.appendChild(rl);
+                }
+            }
+
+            // 3. Actualizar las tarjetas de categorías en index.html (.category-grid)
+            const grid = document.querySelector('.category-grid');
+            if (grid) {
+                const existingCardsById = {};
+                Array.from(grid.querySelectorAll('.category-card')).forEach(function (card) {
+                    if (card.id) existingCardsById[card.id] = card;
+                });
+                const rouletteCard = existingCardsById['card-ruleta'] || grid.querySelector('.roulette-card');
+
+                // Eliminar tarjetas anteriores excepto ruleta
+                Array.from(grid.querySelectorAll('.category-card')).forEach(function (card) {
+                    if (card !== rouletteCard) card.remove();
+                });
+
+                families.forEach(function (fam) {
+                    const std = STANDARD_FAMILIES[fam.id];
+                    let card = std && existingCardsById[std.cardId] ? existingCardsById[std.cardId] : null;
+
+                    if (card) {
+                        // Actualizar título si fue renombrada en Admin
+                        const titleDiv = card.querySelector('.category-card-title');
+                        if (titleDiv) {
+                            const i18nSpan = titleDiv.querySelector('.i18n');
+                            if (i18nSpan) {
+                                i18nSpan.setAttribute('data-es', fam.name);
+                                const lang = localStorage.getItem('menuLang') || 'es';
+                                if (lang === 'es') i18nSpan.textContent = fam.name;
+                            } else {
+                                titleDiv.textContent = fam.name;
+                            }
+                        }
+                    } else {
+                        // Crear tarjeta dinámica atractiva para familias nuevas creadas desde App Admin
+                        card = document.createElement('a');
+                        card.href = getFamilyUrl(fam);
+                        card.className = 'category-card';
+                        card.id = 'card-dyn-' + fam.id.toLowerCase();
+                        card.innerHTML =
+                            '<div class="category-card-img-wrapper" style="display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg, #1b1f2a 0%, #2a1822 55%, #162417 100%);">' +
+                            '  <span style="font-size:4.2rem;filter:drop-shadow(0 6px 16px rgba(0,0,0,0.6));">' + escapeHtml(fam.iconEmoji) + '</span>' +
+                            '  <div class="category-card-overlay"></div>' +
+                            '</div>' +
+                            '<div class="category-card-title">' + escapeHtml(fam.name) + '</div>' +
+                            '<div class="category-card-description"></div>' +
+                            '<span class="category-card-arrow">→</span>';
+                    }
+
+                    if (rouletteCard) {
+                        grid.insertBefore(card, rouletteCard);
+                    } else {
+                        grid.appendChild(card);
+                    }
+                });
+            }
+        }, function (err) {
+            console.warn("Aviso Firebase Firestore Familias:", err.message);
+        });
+    }
+
     // Lógica principal de sincronización
     function startRealtimeSync() {
         injectStyles();
@@ -671,6 +830,7 @@
 
         showLiveSyncBadge();
         syncWebIntro(db);
+        syncMenuFamilies(db, currentCategory);
 
         console.log("⚡ Bar Sergio's Realtime Sync iniciado. Categoría:", currentCategory || "GLOBAL");
 
@@ -757,7 +917,13 @@
                     return (a.updatedAt || 0) - (b.updatedAt || 0);
                 });
 
+            const loadingMsg = document.getElementById('dynamicLoadingMsg');
+            if (loadingMsg) loadingMsg.remove();
+
             if (adminCategoryDocs.length === 0) {
+                if (window.location.pathname.toLowerCase().includes('categoria.html')) {
+                    itemsList.innerHTML = '<p style="text-align:center; opacity:0.75; padding:2rem;">Todavía no hay productos en esta familia.</p>';
+                }
                 return;
             }
 

@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bar Sergio's - Carta</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&family=Playfair+Display:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="preconnect" href="https://firestore.googleapis.com">
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+</head>
+<body class="theme-gold">
+    <button class="menu-toggle" onclick="toggleMenu()">☰</button>
+    <div id="mobileMenu" class="mobile-menu-overlay">
+        <button class="menu-toggle" style="position:absolute; top:1rem; right:1rem; border:none; background:none; font-size:2rem;" onclick="toggleMenu()">✕</button>
+        <a href="index.html" class="mobile-menu-link">🏠 Inicio</a>
+        <a href="ruleta.html" class="mobile-menu-link" style="color: #c084fc; font-weight: 600;">🎰 Ruleta Indecisos</a>
+    </div>
+
+    <header class="hero">
+        <a href="index.html" class="home-btn" title="Volver al inicio">🏠</a>
+        <div class="hero-content">
+            <h1>Bar Sergio's</h1>
+            <p class="subtitle"><span class="i18n" data-es="Gastronomía &amp; Buen Ambiente" data-en="Gastronomy &amp; Good Vibes" data-fr="Gastronomie &amp; Bonne Ambiance">Gastronomía &amp; Buen Ambiente</span></p>
+        </div>
+    </header>
+
+    <div class="lang-switcher" id="langSwitcher">
+        <button id="lang-es" class="lang-btn active" onclick="setLang('es')" title="Español">🇪🇸</button>
+        <button id="lang-en" class="lang-btn" onclick="setLang('en')" title="English">🇬🇧</button>
+        <button id="lang-fr" class="lang-btn" onclick="setLang('fr')" title="Français">🇫🇷</button>
+    </div>
+    <script>
+        function setLang(lang) {
+            localStorage.setItem('menuLang', lang);
+            document.querySelectorAll('.i18n').forEach(function(el) {
+                var text = el.getAttribute('data-' + lang);
+                el.textContent = (text && text.trim()) ? text : el.getAttribute('data-es');
+            });
+            document.querySelectorAll('.lang-btn').forEach(function(b) { b.classList.remove('active'); });
+            var btn = document.getElementById('lang-' + lang);
+            if (btn) btn.classList.add('active');
+        }
+        (function() { setLang(localStorage.getItem('menuLang') || 'es'); })();
+    </script>
+
+    <main class="container">
+        <div class="filter-container">
+            <button id="filter-all" class="filter-btn active" onclick="filterMenu('all')">
+                <span class="i18n" data-es="🍽️ Todos" data-en="🍽️ All" data-fr="🍽️ Tous">🍽️ Todos</span>
+            </button>
+            <button id="filter-gluten" class="filter-btn" onclick="filterMenu('gluten')">
+                <span class="i18n" data-es="🌾 Sin Gluten" data-en="🌾 Gluten-Free" data-fr="🌾 Sans Gluten">🌾 Sin Gluten</span>
+            </button>
+            <button id="filter-lacteos" class="filter-btn" onclick="filterMenu('lacteos')">
+                <span class="i18n" data-es="🥛 Sin Lactosa" data-en="🥛 Lactose-Free" data-fr="🥛 Sans Lactose">🥛 Sin Lactosa</span>
+            </button>
+            <button id="filter-vegano" class="filter-btn" onclick="filterMenu('vegano')">
+                <span class="i18n" data-es="🌱 Vegano" data-en="🌱 Vegan" data-fr="🌱 Végan">🌱 Vegano</span>
+            </button>
+            <button id="filter-picante" class="filter-btn" onclick="filterMenu('picante')">
+                <span class="i18n" data-es="🌶️ Picante" data-en="🌶️ Spicy" data-fr="🌶️ Épicé">🌶️ Picante</span>
+            </button>
+            <button id="filter-especialidad" class="filter-btn" onclick="filterMenu('especialidad')">
+                <span class="i18n" data-es="⭐ Especialidad" data-en="⭐ Specialty" data-fr="⭐ Spécialité">⭐ Especialidad</span>
+            </button>
+        </div>
+
+        <div class="menu-container">
+            <section class="menu-section">
+                <h2 class="section-title" id="dynamicCategoryTitle">Cargando familia...</h2>
+                <div class="items-list" id="dynamicItemsList">
+                    <p id="dynamicLoadingMsg" style="text-align:center; opacity:0.7; padding:2rem;">Cargando productos en tiempo real...</p>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <div id="imageModal" class="image-modal" onclick="hideImageModal()">
+        <img id="imageModalImg" class="image-modal-content" alt="Imagen">
+    </div>
+
+    <footer>
+        <p>&copy; 2026 Bar Sergio's. Todos los derechos reservados.</p>
+        <p>&copy; Diseñado por: Dirneet</p>
+    </footer>
+
+    <script>
+        (function() {
+            var params = new URLSearchParams(window.location.search);
+            var famName = params.get('name');
+            if (famName) {
+                var titleEl = document.getElementById('dynamicCategoryTitle');
+                if (titleEl) titleEl.textContent = famName;
+                document.title = "Bar Sergio's - " + famName;
+            }
+        })();
+
+        function toggleMenu() {
+            document.getElementById('mobileMenu').classList.toggle('open');
+        }
+        function showImageModal(src) {
+            var img = document.getElementById('imageModalImg');
+            img.src = src;
+            document.getElementById('imageModal').classList.add('open');
+        }
+        function hideImageModal() {
+            document.getElementById('imageModal').classList.remove('open');
+        }
+        function filterMenu(criteria) {
+            document.querySelectorAll('.filter-btn').forEach(function(b) { b.classList.remove('active'); });
+            var activeBtn = document.getElementById('filter-' + criteria);
+            if (activeBtn) activeBtn.classList.add('active');
+            document.querySelectorAll('.menu-item').forEach(function(item) {
+                var show = true;
+                if (criteria === 'gluten') show = item.getAttribute('data-gluten') === 'false';
+                else if (criteria === 'lacteos') show = item.getAttribute('data-lacteos') === 'false';
+                else if (criteria === 'vegano') show = item.getAttribute('data-vegano') === 'true';
+                else if (criteria === 'picante') show = parseInt(item.getAttribute('data-spice') || '0', 10) > 0;
+                else if (criteria === 'especialidad') show = item.getAttribute('data-recomendado') === 'true';
+                item.style.display = show ? '' : 'none';
+            });
+        }
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') hideImageModal();
+        });
+    </script>
+
+    <script src="firebase-sync.js"></script>
+</body>
+</html>
