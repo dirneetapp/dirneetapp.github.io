@@ -414,7 +414,7 @@ window.openAuthModal = function (mode) {
 window.switchAuthMode = function (mode) {
   state.authMode = mode;
   const isReg = mode === 'register';
-  document.getElementById('authModalTitle').textContent = isReg ? 'Únete al Club (+500 ptc)' : 'Entrar al Club';
+  document.getElementById('authModalTitle').textContent = isReg ? 'Únete al Club (+50 ptc)' : 'Entrar al Club';
   document.getElementById('registerExtraFields').style.display = isReg ? 'block' : 'none';
   document.getElementById('authSubmitBtn').textContent = isReg ? 'Crear Cuenta Gratis' : 'Entrar';
   document.getElementById('authTabLogin').classList.toggle('active', !isReg);
@@ -452,7 +452,7 @@ window.submitAuthForm = async function (event) {
         name,
         email,
         phone,
-        points: 500,
+        points: 50,
         nextTierPoints: 5000,
         tier: 'Amigo de Barra',
         memberNumber,
@@ -468,13 +468,13 @@ window.submitAuthForm = async function (event) {
         dateText: 'Hoy',
         title: '🎉 Regalo de Bienvenida Club Sergio\'s',
         price: 0,
-        pointsChange: 500,
+        pointsChange: 50,
         category: 'TODO',
         timestamp: now
       });
 
       closeModal('authModal');
-      showToast('🎉 ¡Bienvenido! +500 piticlines añadidos a tu carnet.');
+      showToast('🎉 ¡Bienvenido! +50 piticlines añadidos a tu carnet.');
     } else {
       await auth.signInWithEmailAndPassword(email, pass);
       closeModal('authModal');
