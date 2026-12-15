@@ -148,8 +148,14 @@ window.openInstallModal = function () {
   openModal('installModal');
 };
 
-window.onDownloadIosProfile = function () {
-  showToast('📲 Pulsa Permitir y luego ve a Ajustes → Perfil descargado → Instalar');
+window.copyAppUrlForSafari = async function () {
+  const url = window.location.href;
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast('✅ Enlace copiado. Abre Safari y pégalo en la barra superior.');
+  } catch (_) {
+    prompt('Copia este enlace y ábrelo en Safari:', url);
+  }
 };
 
 // --- iOS PWA Install Detection ---
