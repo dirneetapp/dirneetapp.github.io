@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bar-sergios-iphone-pwa-v6';
+const CACHE_NAME = 'bar-sergios-iphone-pwa-v7';
 const CORE_ASSETS = [
   './',
   './index.html',

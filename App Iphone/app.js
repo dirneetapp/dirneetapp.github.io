@@ -27,8 +27,13 @@ const DEFAULT_FAMILIES = [
   { id: 'POSTRES', name: 'Postres', iconEmoji: '🍰', order: 9, imageBase64: '' }
 ];
 
+const SESSION_UID_KEY = 'bs_iphone_session_uid';
+const SESSION_PROFILE_KEY = 'bs_iphone_cached_profile';
+
 const state = {
   user: null,
+  sessionUid: null,
+  activeListenUid: null,
   profile: null,
   menuFamilies: DEFAULT_FAMILIES.slice(),
   menuItems: [],
@@ -52,6 +57,39 @@ const state = {
 
 let auth = null;
 let db = null;
+
+function getActiveUid() {
+  return state.user?.uid || state.sessionUid || null;
+}
+
+function saveLocalSession(uid, profile) {
+  if (!uid) return;
+  state.sessionUid = uid;
+  try {
+    localStorage.setItem(SESSION_UID_KEY, uid);
+    if (profile) {
+      localStorage.setItem(SESSION_PROFILE_KEY, JSON.stringify(profile));
+    }
+  } catch (_) {}
+}
+
+function clearLocalSession() {
+  state.sessionUid = null;
+  state.activeListenUid = null;
+  try {
+    localStorage.removeItem(SESSION_UID_KEY);
+    localStorage.removeItem(SESSION_PROFILE_KEY);
+  } catch (_) {}
+}
+
+function loadCachedProfile() {
+  try {
+    const raw = localStorage.getItem(SESSION_PROFILE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
 
 // --- Helpers ---
 function esc(str) {
@@ -210,12 +248,31 @@ function initFirebase() {
   auth = firebase.auth();
   db = firebase.firestore();
 
+  // Forzar persistencia LOCAL en iOS Safari / PWA
+  auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
+
   listenPublicCollections();
+
+  // Restaurar sesión guardada inmediatamente al abrir el acceso directo en iPhone
+  // (evita que iOS PWA pida volver a entrar con Google al cerrar/abrir el acceso directo)
+  const savedUid = (() => {
+    try { return localStorage.getItem(SESSION_UID_KEY); } catch (_) { return null; }
+  })();
+  if (savedUid) {
+    state.sessionUid = savedUid;
+    const cached = loadCachedProfile();
+    if (cached) {
+      state.profile = cached;
+      renderProfileAndHome();
+    }
+    attachVerifiedUserSession(savedUid);
+  }
 
   // Procesar resultado si regresamos de Google Sign-In por redirect (iOS Safari / PWA)
   auth.getRedirectResult()
     .then(async (result) => {
       if (result && result.user) {
+        saveLocalSession(result.user.uid, null);
         await ensureGoogleUserProfile(result.user);
       }
     })
@@ -226,9 +283,14 @@ function initFirebase() {
     });
 
   auth.onAuthStateChanged(async (user) => {
-    clearUserListeners();
     state.user = user || null;
     if (!user) {
+      // Si el usuario tiene sesión persistida en iPhone PWA (no pulsó Cerrar sesión), mantenerla activa
+      if (state.sessionUid) {
+        attachVerifiedUserSession(state.sessionUid);
+        return;
+      }
+      clearUserListeners();
       state.profile = null;
       state.userNotices = [];
       state.history = [];
@@ -237,21 +299,33 @@ function initFirebase() {
       return;
     }
 
-    // Comprobar si fue eliminado por Admin (tombstone deleted_users/{uid})
-    try {
-      const delDoc = await db.collection('deleted_users').doc(user.uid).get();
-      if (delDoc.exists) {
-        await auth.signOut();
-        showToast('Esta cuenta fue eliminada por el administrador.', true);
-        return;
-      }
-    } catch (_) {}
-
-    // Si entró con Google y aún no tiene documento en Firestore, crearlo con +50 ptc
+    saveLocalSession(user.uid, state.profile);
     await ensureGoogleUserProfile(user, true);
-
-    listenUserCollections(user.uid);
+    await attachVerifiedUserSession(user.uid);
   });
+}
+
+async function attachVerifiedUserSession(uid) {
+  if (!uid || !db) return;
+  if (state.activeListenUid === uid && state.unsubs.length > 0) return;
+
+  // Comprobar si el socio fue eliminado desde la App Admin
+  try {
+    const delDoc = await db.collection('deleted_users').doc(uid).get();
+    if (delDoc.exists) {
+      clearUserListeners();
+      clearLocalSession();
+      state.profile = null;
+      await auth.signOut().catch(() => {});
+      renderAll();
+      showToast('Esta cuenta fue eliminada por el administrador.', true);
+      return;
+    }
+  } catch (_) {}
+
+  clearUserListeners();
+  state.activeListenUid = uid;
+  listenUserCollections(uid);
 }
 
 function mapGoogleAuthError(e) {
@@ -323,12 +397,15 @@ window.signInWithGoogle = async function () {
   provider.setCustomParameters({ prompt: 'select_account' });
 
   try {
+    await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
     // Usar signInWithPopup primero (en iOS Safari 16+ funciona mucho mejor que redirect,
     // ya que Safari ITP bloquea cookies cross-domain de firebaseapp.com en redirects)
     const result = await auth.signInWithPopup(provider);
     closeModal('authModal');
     if (result && result.user) {
+      saveLocalSession(result.user.uid, null);
       await ensureGoogleUserProfile(result.user);
+      await attachVerifiedUserSession(result.user.uid);
     }
   } catch (e) {
     if (
@@ -507,6 +584,7 @@ function listenUserCollections(uid) {
         memberNumber: d.memberNumber || ('#BS-' + uid.slice(0, 4).toUpperCase()),
         birthDate: d.birthDate || ''
       };
+      saveLocalSession(uid, state.profile);
       renderProfileAndHome();
       renderRewards();
       renderEvents();
@@ -585,6 +663,7 @@ window.submitAuthForm = async function (event) {
   btn.textContent = 'Conectando...';
 
   try {
+    await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
     if (state.authMode === 'register') {
       const name = document.getElementById('authName').value.trim();
       const phone = document.getElementById('authPhone').value.trim();
@@ -624,10 +703,15 @@ window.submitAuthForm = async function (event) {
         timestamp: now
       });
 
+      saveLocalSession(uid, null);
       closeModal('authModal');
       showToast('🎉 ¡Bienvenido! +50 piticlines añadidos a tu carnet.');
     } else {
-      await auth.signInWithEmailAndPassword(email, pass);
+      const cred = await auth.signInWithEmailAndPassword(email, pass);
+      if (cred && cred.user) {
+        saveLocalSession(cred.user.uid, null);
+        await attachVerifiedUserSession(cred.user.uid);
+      }
       closeModal('authModal');
       showToast('👋 ¡Hola de nuevo en Bar Sergio\'s!');
     }
@@ -645,16 +729,24 @@ window.submitAuthForm = async function (event) {
 };
 
 window.logoutUser = async function () {
-  await auth.signOut();
+  clearUserListeners();
+  clearLocalSession();
+  state.profile = null;
+  state.userNotices = [];
+  state.history = [];
+  state.coupons = [];
+  await auth.signOut().catch(() => {});
+  renderAll();
   showToast('Sesión cerrada correctamente.');
   navigateTo('home');
 };
 
 window.saveBirthDate = async function () {
-  if (!state.user) return;
+  const uid = getActiveUid();
+  if (!uid) return;
   const val = document.getElementById('profBirthDate').value.trim();
   try {
-    await db.collection('users').doc(state.user.uid).update({ birthDate: val });
+    await db.collection('users').doc(uid).update({ birthDate: val });
     showToast('🎂 Fecha de cumpleaños guardada.');
   } catch (e) {
     showToast('No se pudo guardar: ' + e.message, true);
@@ -689,7 +781,8 @@ window.openQrModal = function () {
 
 // --- Redeem Reward (100% compatible con App Admin) ---
 window.redeemReward = async function (rewardId) {
-  if (!state.profile || !state.user) {
+  const uid = getActiveUid();
+  if (!state.profile || !uid) {
     openAuthModal('login');
     return;
   }
@@ -704,7 +797,6 @@ window.redeemReward = async function (rewardId) {
   if (!confirm(`¿Canjear "${reward.title}" por ${reward.pointsRequired} piticlines?`)) return;
 
   try {
-    const uid = state.user.uid;
     const newPoints = state.profile.points - reward.pointsRequired;
     const t = calculateTier(newPoints);
     const now = Date.now();
@@ -770,13 +862,13 @@ window.setEventsFilter = function (past) {
 };
 
 window.toggleEventRsvp = async function (eventId) {
-  if (!state.user) {
+  const uid = getActiveUid();
+  if (!uid) {
     openAuthModal('login');
     return;
   }
   const ev = state.events.find((e) => e.id === eventId);
   if (!ev) return;
-  const uid = state.user.uid;
   const isGoing = ev.attendees.includes(uid);
   try {
     await db.collection('events').doc(eventId).update({
@@ -814,7 +906,7 @@ window.sendTableCall = async function (callType) {
       timestamp: Date.now(),
       userMemberNumber: state.profile?.memberNumber || '',
       userName: state.profile?.name || 'Cliente iPhone',
-      userId: state.user?.uid || 'anon'
+      userId: getActiveUid() || 'anon'
     });
     closeModal('tableCallModal');
     showToast('🛎️ ¡Aviso enviado a barra! Enseguida vamos.');
@@ -824,7 +916,7 @@ window.sendTableCall = async function (callType) {
 };
 
 window.openReservationModal = function () {
-  if (!state.user) { openAuthModal('login'); return; }
+  if (!getActiveUid()) { openAuthModal('login'); return; }
   const today = new Date().toISOString().split('T')[0];
   document.getElementById('resDate').value = today;
   openModal('reservationModal');
@@ -832,7 +924,8 @@ window.openReservationModal = function () {
 
 window.submitReservation = async function (event) {
   event.preventDefault();
-  if (!state.profile) return;
+  const uid = getActiveUid();
+  if (!state.profile || !uid) return;
   try {
     await db.collection('table_reservations').add({
       name: state.profile.name,
@@ -843,7 +936,7 @@ window.submitReservation = async function (event) {
       notes: document.getElementById('resNotes').value.trim(),
       status: 'PENDIENTE',
       timestamp: Date.now(),
-      userId: state.user.uid
+      userId: uid
     });
     closeModal('reservationModal');
     showToast('📅 Reserva enviada. Te confirmaremos pronto.');
@@ -853,7 +946,7 @@ window.submitReservation = async function (event) {
 };
 
 window.openFeedbackModal = function () {
-  if (!state.user) { openAuthModal('login'); return; }
+  if (!getActiveUid()) { openAuthModal('login'); return; }
   state.selectedRating = 5;
   renderRatingStars();
   document.getElementById('feedbackComment').value = '';
@@ -1098,7 +1191,7 @@ function renderPromotions() {
 
 function renderEvents() {
   const container = document.getElementById('eventsListContainer');
-  const uid = state.user?.uid || '';
+  const uid = getActiveUid() || '';
   const list = state.events.filter((e) => e.isPast === state.showPastEvents);
 
   if (!list.length) {
