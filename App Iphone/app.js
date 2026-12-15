@@ -1,0 +1,1101 @@
+'use strict';
+
+// ============================================================
+// Bar Sergio's - App Cliente para iPhone (PWA)
+// Conectada en tiempo real al mismo Firebase que Android y Admin
+// ============================================================
+
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCTjocpYrYYgKEKiRENkdqjA1cYVfg2pEo",
+  authDomain: "bar-sergios-fidelizacion.firebaseapp.com",
+  projectId: "bar-sergios-fidelizacion",
+  storageBucket: "bar-sergios-fidelizacion.firebasestorage.app",
+  messagingSenderId: "301179739189",
+  appId: "1:301179739189:android:88c517a07bcbd742cae57c"
+};
+
+const DEFAULT_FAMILIES = [
+  { id: 'DESAYUNOS', name: 'Desayunos', iconEmoji: '🥐', order: 0, imageBase64: '' },
+  { id: 'BOCADILLOS', name: 'Bocadillos', iconEmoji: '🥖', order: 1, imageBase64: '' },
+  { id: 'VERMUTS', name: 'Vermuts', iconEmoji: '🍸', order: 2, imageBase64: '' },
+  { id: 'TAPAS', name: 'Tapas', iconEmoji: '🥘', order: 3, imageBase64: '' },
+  { id: 'TORRADAS', name: 'Torradas', iconEmoji: '🍞', order: 4, imageBase64: '' },
+  { id: 'TABLAS', name: 'Tablas', iconEmoji: '🧀', order: 5, imageBase64: '' },
+  { id: 'PLATOS_ESPECIALES', name: 'Platos Especiales', iconEmoji: '🍽️', order: 6, imageBase64: '' },
+  { id: 'ARROZ', name: 'Tapa de Arroz', iconEmoji: '🍲', order: 7, imageBase64: '' },
+  { id: 'CROQUETAS', name: 'Croquetas', iconEmoji: '🥟', order: 8, imageBase64: '' },
+  { id: 'POSTRES', name: 'Postres', iconEmoji: '🍰', order: 9, imageBase64: '' }
+];
+
+const state = {
+  user: null,
+  profile: null,
+  menuFamilies: DEFAULT_FAMILIES.slice(),
+  menuItems: [],
+  selectedFamilyId: 'TODOS',
+  rewards: [],
+  selectedRewardCat: 'TODOS',
+  promotions: [],
+  events: [],
+  showPastEvents: false,
+  globalNotices: [],
+  userNotices: [],
+  history: [],
+  coupons: [],
+  tableServiceEnabled: true,
+  adsEnabled: true,
+  adBanners: [],
+  authMode: 'login',
+  selectedRating: 5,
+  unsubs: []
+};
+
+let auth = null;
+let db = null;
+
+// --- Helpers ---
+function esc(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function toImgSrc(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  const t = raw.trim();
+  if (!t || t.startsWith('drawable://')) return '';
+  if (t.startsWith('http://') || t.startsWith('https://') || t.startsWith('data:image')) return t;
+  return 'data:image/jpeg;base64,' + t;
+}
+
+function calculateTier(points) {
+  if (points <= 5000) return { tier: 'Amigo de Barra', next: 5000 };
+  if (points <= 10000) return { tier: 'Maestro del Vermut', next: 10000 };
+  return { tier: "Leyenda de Sergio's", next: 30000 };
+}
+
+function timeAgo(ts) {
+  if (!ts) return 'Reciente';
+  const diff = Date.now() - ts;
+  const mins = Math.floor(diff / 60000);
+  const hours = Math.floor(diff / 3600000);
+  const days = Math.floor(diff / 86400000);
+  if (mins < 2) return 'Ahora';
+  if (mins < 60) return `Hace ${mins} min`;
+  if (hours < 24) return `Hace ${hours} h`;
+  if (days < 7) return `Hace ${days} d`;
+  return new Date(ts).toLocaleDateString('es-ES');
+}
+
+function showToast(msg, isError = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.toggle('error', isError);
+  el.classList.add('show');
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => el.classList.remove('show'), 3200);
+}
+
+// --- Navigation & Modals ---
+const SCREEN_TITLES = {
+  home: "Bar Sergio's",
+  menu: 'Carta del Bar',
+  rewards: 'Canjear Premios',
+  promotions: 'Promociones',
+  events: 'Eventos',
+  notices: 'Novedades y Avisos',
+  profile: 'Mi Perfil'
+};
+
+window.navigateTo = function (screenId) {
+  document.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
+  const target = document.getElementById('screen-' + screenId);
+  if (target) target.classList.add('active');
+
+  document.querySelectorAll('.nav-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.screen === screenId);
+  });
+
+  document.getElementById('topbarTitle').textContent = SCREEN_TITLES[screenId] || "Bar Sergio's";
+  window.scrollTo({ top: 0, behavior: 'instant' });
+
+  if (screenId === 'notices') {
+    markAllNoticesReadLocally();
+  }
+};
+
+window.openModal = function (id) {
+  document.getElementById(id)?.classList.add('open');
+};
+
+window.closeModal = function (id) {
+  document.getElementById(id)?.classList.remove('open');
+};
+
+window.closeModalOnBackdrop = function (e, id) {
+  if (e.target && e.target.id === id) closeModal(id);
+};
+
+window.openInstallModal = function () {
+  openModal('installModal');
+};
+
+// --- iOS PWA Install Detection ---
+function setupIosInstallPrompt() {
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  const ua = window.navigator.userAgent || '';
+  const isIos = /iPhone|iPad|iPod/i.test(ua);
+
+  if (!isStandalone) {
+    document.getElementById('btnInstallHeader').style.display = 'inline-flex';
+    if (isIos) {
+      document.getElementById('iosInstallBanner').classList.remove('hidden');
+    }
+  }
+}
+
+// --- Firebase Bootstrap ---
+function initFirebase() {
+  if (!window.firebase) {
+    showToast('Error cargando Firebase. Revisa tu conexión.', true);
+    return;
+  }
+  if (!firebase.apps.length) {
+    firebase.initializeApp(FIREBASE_CONFIG);
+  }
+  auth = firebase.auth();
+  db = firebase.firestore();
+
+  listenPublicCollections();
+
+  auth.onAuthStateChanged(async (user) => {
+    clearUserListeners();
+    state.user = user || null;
+    if (!user) {
+      state.profile = null;
+      state.userNotices = [];
+      state.history = [];
+      state.coupons = [];
+      renderAll();
+      return;
+    }
+
+    // Comprobar si fue eliminado por Admin (tombstone deleted_users/{uid})
+    try {
+      const delDoc = await db.collection('deleted_users').doc(user.uid).get();
+      if (delDoc.exists) {
+        await auth.signOut();
+        showToast('Esta cuenta fue eliminada por el administrador.', true);
+        return;
+      }
+    } catch (_) {}
+
+    listenUserCollections(user.uid);
+  });
+}
+
+function clearUserListeners() {
+  state.unsubs.forEach((u) => { try { u(); } catch (_) {} });
+  state.unsubs = [];
+}
+
+function listenPublicCollections() {
+  // 1. Familias dinámicas
+  db.collection('config').doc('menu_families').onSnapshot((snap) => {
+    if (snap.exists) {
+      const raw = snap.data()?.families;
+      if (Array.isArray(raw) && raw.length > 0) {
+        state.menuFamilies = raw
+          .filter((f) => f && f.id && f.name)
+          .map((f, idx) => ({
+            id: String(f.id).trim(),
+            name: String(f.name).trim(),
+            iconEmoji: f.iconEmoji || '🍽️',
+            order: typeof f.order === 'number' ? f.order : idx,
+            imageBase64: f.imageBase64 || ''
+          }))
+          .sort((a, b) => a.order - b.order);
+      }
+    }
+    renderMenuFamilies();
+    renderMenu();
+  });
+
+  // 2. Carta de platos
+  db.collection('menu').onSnapshot((snaps) => {
+    state.menuItems = snaps.docs.map((doc) => {
+      const d = doc.data() || {};
+      return {
+        id: d.id || doc.id,
+        name: d.name || '',
+        description: d.description || '',
+        price: Number(d.price || 0),
+        categoryId: d.category || 'TAPAS',
+        iconEmoji: d.iconEmoji || '🍽️',
+        isPopular: !!d.isPopular,
+        isAvailable: d.isAvailable !== false,
+        isOutOfStock: !!d.isOutOfStock,
+        isNew: !!d.isNew,
+        imageBase64: d.imageBase64 || '',
+        order: Number(d.order ?? d.updatedAt ?? 0)
+      };
+    }).filter((i) => i.name && i.isAvailable).sort((a, b) => a.order - b.order);
+    renderMenu();
+  });
+
+  // 3. Recompensas
+  db.collection('rewards').onSnapshot((snaps) => {
+    state.rewards = snaps.docs.map((doc) => {
+      const d = doc.data() || {};
+      return {
+        id: d.id || doc.id,
+        title: d.title || '',
+        pointsRequired: Number(d.pointsRequired || 500),
+        category: d.category || 'COMIDA',
+        description: d.description || '',
+        iconEmoji: d.iconEmoji || '🎁',
+        voucherCode: d.voucherCode || ('CANJE-' + doc.id),
+        isAvailable: d.isAvailable !== false
+      };
+    }).filter((r) => r.title && r.isAvailable).sort((a, b) => a.pointsRequired - b.pointsRequired);
+    renderRewards();
+  });
+
+  // 4. Promociones
+  db.collection('promotions').onSnapshot((snaps) => {
+    state.promotions = snaps.docs.map((doc) => {
+      const d = doc.data() || {};
+      return {
+        id: d.id || doc.id,
+        title: d.title || '',
+        subtitle: d.subtitle || '',
+        description: d.description || '',
+        discountTag: d.discountTag || 'OFERTA',
+        iconEmoji: d.iconEmoji || '🔥',
+        validUntil: d.validUntil || '',
+        isHero: !!d.isHero,
+        isActive: d.isActive !== false,
+        order: Number(d.order ?? d.updatedAt ?? 0)
+      };
+    }).filter((p) => p.title && p.isActive).sort((a, b) => a.order - b.order);
+    renderPromotions();
+    renderHomeHeroPromo();
+  });
+
+  // 5. Eventos (refleja exactamente Firestore, incluyendo lista vacía)
+  db.collection('events').onSnapshot((snaps) => {
+    state.events = snaps.docs.map((doc) => {
+      const d = doc.data() || {};
+      const attendees = Array.isArray(d.attendees) ? d.attendees.map(String) : [];
+      return {
+        id: d.id || doc.id,
+        title: d.title || '',
+        dateText: d.dateText || '',
+        timeText: d.timeText || '',
+        description: d.description || '',
+        iconEmoji: d.iconEmoji || '🎸',
+        isPast: !!d.isPast,
+        attendees,
+        order: Number(d.order ?? d.createdAt ?? 0)
+      };
+    }).filter((e) => e.title).sort((a, b) => a.order - b.order);
+    renderEvents();
+  });
+
+  // 6. Comunicados masivos del Bar
+  db.collection('broadcast_notifications').onSnapshot((snaps) => {
+    state.globalNotices = snaps.docs.map((doc) => {
+      const d = doc.data() || {};
+      return {
+        id: d.id || doc.id,
+        title: d.title || 'Aviso del Bar',
+        message: d.message || '',
+        iconEmoji: d.iconEmoji || '📢',
+        timestamp: Number(d.timestamp || 0)
+      };
+    }).sort((a, b) => b.timestamp - a.timestamp);
+    renderNotices();
+  });
+
+  // 7. Configuración en tiempo real (Servicio en mesa + Publicidad)
+  db.collection('config').doc('app_settings').onSnapshot((snap) => {
+    if (snap.exists) {
+      const d = snap.data() || {};
+      state.tableServiceEnabled = d.tableServiceEnabled !== false;
+      state.adsEnabled = d.adsEnabled !== false;
+      const rawAds = Array.isArray(d.adBanners) ? d.adBanners : [];
+      state.adBanners = rawAds
+        .filter((b) => b && b.isActive !== false && b.title)
+        .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+    }
+    const tableTile = document.getElementById('tileTableService');
+    if (tableTile) tableTile.style.display = state.tableServiceEnabled ? 'flex' : 'none';
+    renderHomeAds();
+  });
+}
+
+function listenUserCollections(uid) {
+  // Perfil en tiempo real
+  state.unsubs.push(
+    db.collection('users').doc(uid).onSnapshot((snap) => {
+      if (!snap.exists) return;
+      const d = snap.data() || {};
+      const pts = Number(d.points || 0);
+      const t = calculateTier(pts);
+      state.profile = {
+        uid,
+        name: d.name || 'Socio Sergio\'s',
+        email: d.email || state.user?.email || '',
+        phone: d.phone || '',
+        points: pts,
+        tier: d.tier || t.tier,
+        nextTierPoints: Number(d.nextTierPoints || t.next),
+        memberNumber: d.memberNumber || ('#BS-' + uid.slice(0, 4).toUpperCase()),
+        birthDate: d.birthDate || ''
+      };
+      renderProfileAndHome();
+      renderRewards();
+      renderEvents();
+    })
+  );
+
+  // Historial del socio
+  state.unsubs.push(
+    db.collection('users').doc(uid).collection('history')
+      .orderBy('timestamp', 'desc')
+      .limit(25)
+      .onSnapshot((snaps) => {
+        state.history = snaps.docs.map((doc) => doc.data() || {});
+        renderProfileHistory();
+      })
+  );
+
+  // Cupones del socio
+  state.unsubs.push(
+    db.collection('users').doc(uid).collection('coupons')
+      .onSnapshot((snaps) => {
+        state.coupons = snaps.docs.map((doc) => ({ id: doc.id, ...(doc.data() || {}) }))
+          .filter((c) => !c.isUsed);
+        renderProfileCoupons();
+      })
+  );
+
+  // Notificaciones personales del socio
+  state.unsubs.push(
+    db.collection('users').doc(uid).collection('notifications')
+      .orderBy('timestamp', 'desc')
+      .limit(25)
+      .onSnapshot((snaps) => {
+        state.userNotices = snaps.docs.map((doc) => {
+          const d = doc.data() || {};
+          return {
+            id: d.id || doc.id,
+            title: d.title || 'Notificación',
+            message: d.message || '',
+            iconEmoji: d.iconEmoji || '⭐',
+            timestamp: Number(d.timestamp || 0)
+          };
+        });
+        renderNotices();
+      })
+  );
+}
+
+// --- Auth Actions ---
+window.openAuthModal = function (mode) {
+  switchAuthMode(mode || 'login');
+  document.getElementById('authErrorMsg').style.display = 'none';
+  openModal('authModal');
+};
+
+window.switchAuthMode = function (mode) {
+  state.authMode = mode;
+  const isReg = mode === 'register';
+  document.getElementById('authModalTitle').textContent = isReg ? 'Únete al Club (+500 ptc)' : 'Entrar al Club';
+  document.getElementById('registerExtraFields').style.display = isReg ? 'block' : 'none';
+  document.getElementById('authSubmitBtn').textContent = isReg ? 'Crear Cuenta Gratis' : 'Entrar';
+  document.getElementById('authTabLogin').classList.toggle('active', !isReg);
+  document.getElementById('authTabRegister').classList.toggle('active', isReg);
+};
+
+window.submitAuthForm = async function (event) {
+  event.preventDefault();
+  const errEl = document.getElementById('authErrorMsg');
+  const btn = document.getElementById('authSubmitBtn');
+  errEl.style.display = 'none';
+
+  const email = document.getElementById('authEmail').value.trim().toLowerCase();
+  const pass = document.getElementById('authPass').value;
+
+  btn.disabled = true;
+  btn.textContent = 'Conectando...';
+
+  try {
+    if (state.authMode === 'register') {
+      const name = document.getElementById('authName').value.trim();
+      const phone = document.getElementById('authPhone').value.trim();
+      if (!name) throw new Error('Introduce tu nombre.');
+      if (phone.length < 9) throw new Error('Introduce un teléfono válido.');
+      if (pass.length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres.');
+
+      const cred = await auth.createUserWithEmailAndPassword(email, pass);
+      const uid = cred.user.uid;
+      const memberNumber = '#BS-' + Math.floor(1000 + Math.random() * 9000);
+      const now = Date.now();
+
+      await db.collection('deleted_users').doc(uid).delete().catch(() => {});
+      await db.collection('users').doc(uid).set({
+        uid,
+        name,
+        email,
+        phone,
+        points: 500,
+        nextTierPoints: 5000,
+        tier: 'Amigo de Barra',
+        memberNumber,
+        notificationsEnabled: true,
+        language: 'Español',
+        birthDate: '',
+        lastWheelSpinTimestamp: 0,
+        createdAt: now
+      });
+
+      await db.collection('users').doc(uid).collection('history').add({
+        id: 'h_welcome_' + now,
+        dateText: 'Hoy',
+        title: '🎉 Regalo de Bienvenida Club Sergio\'s',
+        price: 0,
+        pointsChange: 500,
+        category: 'TODO',
+        timestamp: now
+      });
+
+      closeModal('authModal');
+      showToast('🎉 ¡Bienvenido! +500 piticlines añadidos a tu carnet.');
+    } else {
+      await auth.signInWithEmailAndPassword(email, pass);
+      closeModal('authModal');
+      showToast('👋 ¡Hola de nuevo en Bar Sergio\'s!');
+    }
+  } catch (e) {
+    let msg = e.message || 'No se pudo completar el acceso.';
+    if (e.code === 'auth/email-already-in-use') msg = 'Ese correo ya está registrado. Prueba a Iniciar Sesión.';
+    if (e.code === 'auth/wrong-password' || e.code === 'auth/invalid-credential') msg = 'Correo o contraseña incorrectos.';
+    if (e.code === 'auth/user-not-found') msg = 'No existe ninguna cuenta con ese correo.';
+    errEl.textContent = msg;
+    errEl.style.display = 'block';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = state.authMode === 'register' ? 'Crear Cuenta Gratis' : 'Entrar';
+  }
+};
+
+window.logoutUser = async function () {
+  await auth.signOut();
+  showToast('Sesión cerrada correctamente.');
+  navigateTo('home');
+};
+
+window.saveBirthDate = async function () {
+  if (!state.user) return;
+  const val = document.getElementById('profBirthDate').value.trim();
+  try {
+    await db.collection('users').doc(state.user.uid).update({ birthDate: val });
+    showToast('🎂 Fecha de cumpleaños guardada.');
+  } catch (e) {
+    showToast('No se pudo guardar: ' + e.message, true);
+  }
+};
+
+// --- QR Code Carnet ---
+window.openQrModal = function () {
+  if (!state.profile) {
+    openAuthModal('login');
+    return;
+  }
+  const box = document.getElementById('qrCodeBox');
+  box.innerHTML = '';
+  const qrPayload = state.profile.memberNumber || state.profile.uid;
+  if (window.QRCode) {
+    new QRCode(box, {
+      text: qrPayload,
+      width: 210,
+      height: 210,
+      colorDark: '#000000',
+      colorLight: '#FFFFFF',
+      correctLevel: QRCode.CorrectLevel.H
+    });
+  } else {
+    box.innerHTML = `<div style="color:#000;font-weight:900;padding:24px;">${esc(qrPayload)}</div>`;
+  }
+  document.getElementById('qrMemberCodeText').textContent = state.profile.memberNumber;
+  document.getElementById('qrMemberNameText').textContent = `${state.profile.name} · ${state.profile.points} piticlines`;
+  openModal('qrModal');
+};
+
+// --- Redeem Reward (100% compatible con App Admin) ---
+window.redeemReward = async function (rewardId) {
+  if (!state.profile || !state.user) {
+    openAuthModal('login');
+    return;
+  }
+  const reward = state.rewards.find((r) => r.id === rewardId);
+  if (!reward) return;
+
+  if (state.profile.points < reward.pointsRequired) {
+    showToast(`Te faltan ${reward.pointsRequired - state.profile.points} piticlines para este premio.`, true);
+    return;
+  }
+
+  if (!confirm(`¿Canjear "${reward.title}" por ${reward.pointsRequired} piticlines?`)) return;
+
+  try {
+    const uid = state.user.uid;
+    const newPoints = state.profile.points - reward.pointsRequired;
+    const t = calculateTier(newPoints);
+    const now = Date.now();
+    const txId = 'tx_' + now;
+
+    await db.collection('users').doc(uid).update({
+      points: newPoints,
+      tier: t.tier,
+      nextTierPoints: t.next
+    });
+
+    await db.collection('users').doc(uid).collection('history').add({
+      id: 'h_' + now,
+      dateText: 'Hoy',
+      title: `Premio: ${reward.title}`,
+      price: 0,
+      pointsChange: -reward.pointsRequired,
+      category: reward.category === 'COMIDA' ? 'COMIDA' : 'BEBIDAS',
+      timestamp: now
+    });
+
+    await db.collection('users').doc(uid).collection('coupons').add({
+      id: 'coup_' + now,
+      title: reward.title,
+      description: `Canje por ${reward.pointsRequired} piticlines`,
+      iconEmoji: reward.iconEmoji,
+      voucherCode: reward.voucherCode,
+      dateEarned: 'Hoy',
+      isUsed: false,
+      timestamp: now
+    });
+
+    await db.collection('transactions').doc(txId).set({
+      id: txId,
+      clientId: uid,
+      clientName: state.profile.name,
+      memberNumber: state.profile.memberNumber,
+      type: 'REWARD_REDEEMED',
+      pointsDelta: -reward.pointsRequired,
+      amountEuros: 0,
+      note: `Canje: ${reward.title}`,
+      timestamp: now,
+      staffName: 'Canje Socio (iPhone)',
+      status: 'PENDIENTE',
+      voucherCode: reward.voucherCode
+    });
+
+    document.getElementById('redeemSuccessTitle').textContent = `¡${reward.title} canjeado!`;
+    document.getElementById('redeemSuccessDesc').textContent = 'Muestra este código al camarero para que te sirva tu premio en barra.';
+    document.getElementById('redeemSuccessCode').textContent = reward.voucherCode;
+    openModal('redeemSuccessModal');
+  } catch (e) {
+    showToast('Error al canjear: ' + e.message, true);
+  }
+};
+
+// --- Events RSVP ---
+window.setEventsFilter = function (past) {
+  state.showPastEvents = past;
+  document.getElementById('tabEventsUpcoming').classList.toggle('active', !past);
+  document.getElementById('tabEventsPast').classList.toggle('active', past);
+  renderEvents();
+};
+
+window.toggleEventRsvp = async function (eventId) {
+  if (!state.user) {
+    openAuthModal('login');
+    return;
+  }
+  const ev = state.events.find((e) => e.id === eventId);
+  if (!ev) return;
+  const uid = state.user.uid;
+  const isGoing = ev.attendees.includes(uid);
+  try {
+    await db.collection('events').doc(eventId).update({
+      attendees: isGoing
+        ? firebase.firestore.FieldValue.arrayRemove(uid)
+        : firebase.firestore.FieldValue.arrayUnion(uid),
+      rsvpsCount: firebase.firestore.FieldValue.increment(isGoing ? -1 : 1)
+    });
+    showToast(isGoing ? 'Has cancelado tu asistencia.' : '🎉 ¡Apuntado al evento!');
+  } catch (e) {
+    showToast('Error actualizando asistencia.', true);
+  }
+};
+
+// --- Table Service, Reservations & Feedback ---
+window.openTableCallModal = function () {
+  if (!state.tableServiceEnabled) {
+    showToast('El servicio en mesa está pausado en este momento.', true);
+    return;
+  }
+  openModal('tableCallModal');
+};
+
+window.sendTableCall = async function (callType) {
+  const tableNumber = document.getElementById('tableNumberInput').value.trim();
+  if (!tableNumber) {
+    showToast('Indica tu número de mesa primero.', true);
+    return;
+  }
+  try {
+    await db.collection('table_calls').add({
+      tableNumber,
+      type: callType,
+      status: 'PENDIENTE',
+      timestamp: Date.now(),
+      userMemberNumber: state.profile?.memberNumber || '',
+      userName: state.profile?.name || 'Cliente iPhone',
+      userId: state.user?.uid || 'anon'
+    });
+    closeModal('tableCallModal');
+    showToast('🛎️ ¡Aviso enviado a barra! Enseguida vamos.');
+  } catch (e) {
+    showToast('No se pudo enviar la llamada.', true);
+  }
+};
+
+window.openReservationModal = function () {
+  if (!state.user) { openAuthModal('login'); return; }
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('resDate').value = today;
+  openModal('reservationModal');
+};
+
+window.submitReservation = async function (event) {
+  event.preventDefault();
+  if (!state.profile) return;
+  try {
+    await db.collection('table_reservations').add({
+      name: state.profile.name,
+      phone: state.profile.phone,
+      guestsCount: Number(document.getElementById('resGuests').value || 2),
+      dateText: document.getElementById('resDate').value,
+      timeText: document.getElementById('resTime').value,
+      notes: document.getElementById('resNotes').value.trim(),
+      status: 'PENDIENTE',
+      timestamp: Date.now(),
+      userId: state.user.uid
+    });
+    closeModal('reservationModal');
+    showToast('📅 Reserva enviada. Te confirmaremos pronto.');
+  } catch (e) {
+    showToast('Error enviando reserva.', true);
+  }
+};
+
+window.openFeedbackModal = function () {
+  if (!state.user) { openAuthModal('login'); return; }
+  state.selectedRating = 5;
+  renderRatingStars();
+  document.getElementById('feedbackComment').value = '';
+  openModal('feedbackModal');
+};
+
+function renderRatingStars() {
+  const row = document.getElementById('ratingStarsRow');
+  row.innerHTML = [1, 2, 3, 4, 5].map((n) => `
+    <span style="cursor:pointer; color:${n <= state.selectedRating ? '#FFD700' : '#444'};" onclick="setRating(${n})">★</span>
+  `).join('');
+}
+
+window.setRating = function (n) {
+  state.selectedRating = n;
+  renderRatingStars();
+};
+
+window.submitFeedback = async function () {
+  if (!state.profile) return;
+  try {
+    await db.collection('customer_feedback').add({
+      rating: state.selectedRating,
+      comment: document.getElementById('feedbackComment').value.trim(),
+      userName: state.profile.name,
+      userMemberNumber: state.profile.memberNumber,
+      timestamp: Date.now()
+    });
+    closeModal('feedbackModal');
+    showToast('⭐ ¡Gracias por tu valoración!');
+  } catch (e) {
+    showToast('No se pudo enviar tu opinión.', true);
+  }
+};
+
+// --- Renderers ---
+function renderAll() {
+  renderProfileAndHome();
+  renderMenuFamilies();
+  renderMenu();
+  renderRewards();
+  renderPromotions();
+  renderHomeHeroPromo();
+  renderHomeAds();
+  renderEvents();
+  renderNotices();
+  renderProfileCoupons();
+  renderProfileHistory();
+}
+
+function renderProfileAndHome() {
+  const p = state.profile;
+  document.getElementById('homeGuestCard').style.display = p ? 'none' : 'block';
+  document.getElementById('homeMemberCard').style.display = p ? 'block' : 'none';
+  document.getElementById('profileGuestBox').style.display = p ? 'none' : 'block';
+  document.getElementById('profileLoggedBox').style.display = p ? 'block' : 'none';
+
+  if (!p) {
+    document.getElementById('rewardsPointsBalance').textContent = '0';
+    return;
+  }
+
+  const pct = Math.min(100, Math.max(4, Math.round((p.points / Math.max(1, p.nextTierPoints)) * 100)));
+  document.getElementById('memberTierPill').textContent = `👑 ${p.tier}`;
+  document.getElementById('memberName').textContent = p.name;
+  document.getElementById('memberCode').textContent = p.memberNumber;
+  document.getElementById('memberPoints').textContent = p.points.toLocaleString('es-ES');
+  document.getElementById('tierProgressFill').style.width = pct + '%';
+  document.getElementById('tierProgressLabel').textContent = `Nivel actual (${pct}%)`;
+  document.getElementById('tierNextTarget').textContent = `${p.nextTierPoints.toLocaleString('es-ES')} ptc`;
+
+  document.getElementById('rewardsPointsBalance').textContent = p.points.toLocaleString('es-ES');
+  document.getElementById('profName').textContent = p.name;
+  document.getElementById('profMeta').textContent = `${p.memberNumber} · ${p.tier} · ${p.points} ptc`;
+  const bdayInput = document.getElementById('profBirthDate');
+  if (document.activeElement !== bdayInput) bdayInput.value = p.birthDate || '';
+}
+
+function renderHomeAds() {
+  const box = document.getElementById('homeAdContainer');
+  if (!state.adsEnabled || !state.adBanners.length) {
+    box.innerHTML = '';
+    return;
+  }
+  const ad = state.adBanners[0];
+  const img = toImgSrc(ad.imageBase64OrUrl);
+  box.innerHTML = `
+    <div class="ad-card">
+      ${img ? `<img src="${esc(img)}" alt="${esc(ad.title)}" />` : ''}
+      <div class="ad-body">
+        <span class="tag tag-neon">${esc(ad.sponsorTag || 'DESTACADO')}</span>
+        <div style="font-size:15px; font-weight:900; margin-top:6px;">${esc(ad.title)}</div>
+        <div class="small muted" style="margin-top:3px;">${esc(ad.subtitle)}</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderHomeHeroPromo() {
+  const box = document.getElementById('homeHeroPromoContainer');
+  const hero = state.promotions.find((p) => p.isHero) || state.promotions[0];
+  if (!hero) { box.innerHTML = ''; return; }
+  box.innerHTML = `
+    <div class="card card-red" style="cursor:pointer;" onclick="navigateTo('promotions')">
+      <div class="row-between">
+        <span class="tag tag-red">${esc(hero.discountTag)}</span>
+        <span class="small muted">${esc(hero.validUntil)}</span>
+      </div>
+      <div style="font-size:17px; font-weight:900; margin-top:8px;">${esc(hero.iconEmoji)} ${esc(hero.title)}</div>
+      <div class="small muted mt-8">${esc(hero.subtitle)}</div>
+    </div>
+  `;
+}
+
+function renderMenuFamilies() {
+  const row = document.getElementById('menuFamiliesRow');
+  const allChip = `<button class="chip ${state.selectedFamilyId === 'TODOS' ? 'active' : ''}" onclick="selectFamily('TODOS')">🍽️ Todos</button>`;
+  const famChips = state.menuFamilies.map((f) => {
+    const img = toImgSrc(f.imageBase64);
+    const active = state.selectedFamilyId === f.id ? 'active' : '';
+    return `
+      <button class="chip ${active}" onclick="selectFamily('${esc(f.id)}')">
+        ${img ? `<img class="chip-thumb" src="${esc(img)}" alt="" />` : `<span>${esc(f.iconEmoji)}</span>`}
+        <span>${esc(f.name)}</span>
+      </button>
+    `;
+  }).join('');
+  row.innerHTML = allChip + famChips;
+}
+
+window.selectFamily = function (famId) {
+  state.selectedFamilyId = famId;
+  renderMenuFamilies();
+  renderMenu();
+};
+
+window.renderMenu = function () {
+  const container = document.getElementById('menuListContainer');
+  const q = (document.getElementById('menuSearchInput')?.value || '').trim().toLowerCase();
+  const list = state.menuItems.filter((item) => {
+    const matchFam = state.selectedFamilyId === 'TODOS' || item.categoryId === state.selectedFamilyId;
+    const matchQ = !q || item.name.toLowerCase().includes(q) || item.description.toLowerCase().includes(q);
+    return matchFam && matchQ;
+  });
+
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="empty-box">
+        <div class="empty-ico">🍽️</div>
+        <strong>Sin resultados en la carta</strong>
+        <p>Prueba otra familia o borra la búsqueda.</p>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = list.map((item) => {
+    const img = toImgSrc(item.imageBase64);
+    return `
+      <div class="dish-card ${item.isOutOfStock ? 'out-of-stock' : ''}">
+        <div class="dish-thumb">
+          ${img ? `<img src="${esc(img)}" alt="${esc(item.name)}" loading="lazy" />` : esc(item.iconEmoji)}
+        </div>
+        <div class="dish-body">
+          <div class="dish-top">
+            <span class="dish-name">${esc(item.name)}</span>
+            <span class="dish-price">${item.price.toFixed(2).replace('.', ',')} €</span>
+          </div>
+          ${item.description ? `<div class="dish-desc">${esc(item.description)}</div>` : ''}
+          <div class="tags-row">
+            ${item.isOutOfStock ? `<span class="tag tag-red">Agotado hoy</span>` : ''}
+            ${item.isPopular ? `<span class="tag tag-gold">⭐ Popular</span>` : ''}
+            ${item.isNew ? `<span class="tag tag-neon">Nuevo</span>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+};
+
+window.setRewardCategory = function (cat, btnEl) {
+  state.selectedRewardCat = cat;
+  document.querySelectorAll('#rewardCategoryChips .chip').forEach((c) => c.classList.remove('active'));
+  if (btnEl) btnEl.classList.add('active');
+  renderRewards();
+};
+
+function renderRewards() {
+  const container = document.getElementById('rewardsListContainer');
+  const pts = state.profile?.points || 0;
+  const list = state.rewards.filter((r) => state.selectedRewardCat === 'TODOS' || r.category === state.selectedRewardCat);
+
+  if (!list.length) {
+    container.innerHTML = `<div class="empty-box"><div class="empty-ico">🎁</div><strong>Sin premios en esta categoría</strong></div>`;
+    return;
+  }
+
+  container.innerHTML = list.map((r) => {
+    const canRedeem = state.profile && pts >= r.pointsRequired;
+    return `
+      <div class="dish-card">
+        <div class="dish-thumb">${esc(r.iconEmoji)}</div>
+        <div class="dish-body">
+          <div class="dish-top">
+            <span class="dish-name">${esc(r.title)}</span>
+            <span class="dish-price">${r.pointsRequired} ptc</span>
+          </div>
+          <div class="dish-desc">${esc(r.description)}</div>
+          <div class="mt-8">
+            <button class="btn ${canRedeem ? 'btn-neon' : 'btn-outline'} btn-sm" onclick="redeemReward('${esc(r.id)}')">
+              ${canRedeem ? '🎁 Canjear ahora' : `Necesitas ${r.pointsRequired} ptc`}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderPromotions() {
+  const container = document.getElementById('promotionsListContainer');
+  if (!state.promotions.length) {
+    container.innerHTML = `
+      <div class="empty-box">
+        <div class="empty-ico">🔥</div>
+        <strong>Sin promociones activas hoy</strong>
+        <p>¡Pronto lanzaremos nuevas ofertas en barra!</p>
+      </div>`;
+    return;
+  }
+  container.innerHTML = state.promotions.map((p) => `
+    <div class="card ${p.isHero ? 'card-red' : ''}">
+      <div class="row-between">
+        <span class="tag ${p.isHero ? 'tag-red' : 'tag-neon'}">${esc(p.discountTag)}</span>
+        <span class="small muted">${esc(p.validUntil)}</span>
+      </div>
+      <div style="font-size:17px; font-weight:900; margin-top:8px;">${esc(p.iconEmoji)} ${esc(p.title)}</div>
+      <div class="small" style="margin-top:4px; font-weight:700;">${esc(p.subtitle)}</div>
+      <div class="small muted mt-8" style="line-height:1.45;">${esc(p.description)}</div>
+    </div>
+  `).join('');
+}
+
+function renderEvents() {
+  const container = document.getElementById('eventsListContainer');
+  const uid = state.user?.uid || '';
+  const list = state.events.filter((e) => e.isPast === state.showPastEvents);
+
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="empty-box">
+        <div class="empty-ico">📅</div>
+        <strong>${state.showPastEvents ? 'Sin eventos pasados' : 'No hay eventos próximos'}</strong>
+        <p>Cuando Bar Sergio's publique nuevos eventos, aparecerán aquí al instante.</p>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = list.map((ev) => {
+    const going = uid && ev.attendees.includes(uid);
+    return `
+      <div class="card ${going ? 'card-neon' : ''}">
+        <div class="row-between">
+          <strong style="font-size:16px;">${esc(ev.iconEmoji)} ${esc(ev.title)}</strong>
+          <span class="tag tag-gold">${esc(ev.dateText)} · ${esc(ev.timeText)}</span>
+        </div>
+        <p class="small muted mt-8" style="line-height:1.45;">${esc(ev.description)}</p>
+        ${!ev.isPast ? `
+          <button class="btn ${going ? 'btn-outline' : 'btn-neon'} btn-sm mt-8" onclick="toggleEventRsvp('${esc(ev.id)}')">
+            ${going ? '✓ Apuntado (Cancelar)' : '🎟️ ¡Me apunto!'}
+          </button>` : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+function getMergedNotices() {
+  const map = new Map();
+  [...state.globalNotices, ...state.userNotices].forEach((n) => {
+    if (!map.has(n.id)) map.set(n.id, n);
+  });
+  return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
+}
+
+function getReadNoticeIds() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem('bs_iphone_read_notices') || '[]'));
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function markAllNoticesReadLocally() {
+  const ids = getMergedNotices().map((n) => n.id);
+  localStorage.setItem('bs_iphone_read_notices', JSON.stringify(ids));
+  renderNotices();
+}
+
+function renderNotices() {
+  const merged = getMergedNotices();
+  const readIds = getReadNoticeIds();
+  const unread = merged.filter((n) => !readIds.has(n.id)).length;
+
+  const badge = document.getElementById('notifBadge');
+  badge.textContent = unread > 9 ? '9+' : String(unread);
+  badge.style.display = unread > 0 ? 'flex' : 'none';
+
+  const latestBox = document.getElementById('homeLatestNotice');
+  if (!merged.length) {
+    latestBox.innerHTML = `<div class="empty-box"><p>Aún no hay avisos publicados por el bar.</p></div>`;
+  } else {
+    const n = merged[0];
+    latestBox.innerHTML = `
+      <div class="card card-neon" style="cursor:pointer;" onclick="navigateTo('notices')">
+        <div class="row-between">
+          <strong>${esc(n.iconEmoji)} ${esc(n.title)}</strong>
+          <span class="small" style="color:var(--neon); font-weight:800;">${esc(timeAgo(n.timestamp))}</span>
+        </div>
+        <div class="small muted mt-8">${esc(n.message)}</div>
+      </div>`;
+  }
+
+  const listBox = document.getElementById('noticesListContainer');
+  if (!merged.length) {
+    listBox.innerHTML = `
+      <div class="empty-box">
+        <div class="empty-ico">📢</div>
+        <strong>Sin avisos recientes</strong>
+        <p>Aquí aparecerán los comunicados y novedades directas de Bar Sergio's en tiempo real.</p>
+      </div>`;
+    return;
+  }
+
+  listBox.innerHTML = merged.map((n) => `
+    <div class="card card-neon">
+      <div class="row-between">
+        <strong style="font-size:15px;">${esc(n.iconEmoji)} ${esc(n.title)}</strong>
+        <span class="small" style="color:var(--neon); font-weight:800;">${esc(timeAgo(n.timestamp))}</span>
+      </div>
+      <p class="small muted mt-8" style="margin-bottom:0; line-height:1.48;">${esc(n.message)}</p>
+    </div>
+  `).join('');
+}
+
+function renderProfileCoupons() {
+  const box = document.getElementById('profileCouponsList');
+  if (!state.coupons.length) {
+    box.innerHTML = `<div class="empty-box"><p>No tienes cupones activos ahora mismo. Canjea tus piticlines en Premios.</p></div>`;
+    return;
+  }
+  box.innerHTML = state.coupons.map((c) => `
+    <div class="card card-neon row-between">
+      <div>
+        <strong>${esc(c.iconEmoji || '🎟️')} ${esc(c.title)}</strong>
+        <div class="small muted">${esc(c.description || '')}</div>
+      </div>
+      <span class="tag tag-neon">${esc(c.voucherCode || 'CANJE')}</span>
+    </div>
+  `).join('');
+}
+
+function renderProfileHistory() {
+  const box = document.getElementById('profileHistoryList');
+  if (!state.history.length) {
+    box.innerHTML = `<div class="empty-box"><p>Todavía no tienes movimientos registrados.</p></div>`;
+    return;
+  }
+  box.innerHTML = state.history.map((h) => {
+    const delta = Number(h.pointsChange || 0);
+    return `
+      <div class="card row-between" style="padding:12px 14px; margin-bottom:8px;">
+        <div>
+          <strong style="font-size:13.5px;">${esc(h.title || 'Consumo')}</strong>
+          <div class="small muted">${esc(timeAgo(h.timestamp))}</div>
+        </div>
+        <strong style="color:${delta >= 0 ? 'var(--neon)' : 'var(--red-light)'};">
+          ${delta >= 0 ? '+' + delta : delta} ptc
+        </strong>
+      </div>
+    `;
+  }).join('');
+}
+
+// --- Boot ---
+window.addEventListener('DOMContentLoaded', () => {
+  setupIosInstallPrompt();
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  initFirebase();
+
+  setTimeout(() => {
+    document.getElementById('splash')?.classList.add('hidden');
+  }, 950);
+});

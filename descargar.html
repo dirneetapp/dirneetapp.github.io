@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Descargar App · Bar Sergio's</title>
+  <meta name="theme-color" content="#0A0A0C" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background: radial-gradient(circle at top, #1b2414 0%, #0A0A0C 68%);
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 400px;
+      background: rgba(18, 20, 26, 0.94);
+      border: 1.5px solid rgba(140, 255, 0, 0.5);
+      border-radius: 26px;
+      padding: 28px 22px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+    .logo {
+      width: 150px;
+      margin-bottom: 10px;
+    }
+    .pill {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      color: #8CFF00;
+      background: rgba(140, 255, 0, 0.14);
+      border: 1px solid rgba(140, 255, 0, 0.45);
+      margin-bottom: 12px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 22px;
+      font-weight: 900;
+    }
+    p {
+      margin: 0 0 20px;
+      font-size: 13.5px;
+      color: #B4BAC6;
+      line-height: 1.5;
+    }
+    .btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      padding: 15px 16px;
+      border-radius: 15px;
+      font-size: 15px;
+      font-weight: 900;
+      text-decoration: none;
+      margin-bottom: 12px;
+      transition: transform 0.12s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-android {
+      background: #8CFF00;
+      color: #090b08;
+    }
+    .btn-iphone {
+      background: rgba(255, 255, 255, 0.08);
+      color: #FFFFFF;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+    }
+    .status {
+      font-size: 12px;
+      color: #8CFF00;
+      font-weight: 700;
+      min-height: 18px;
+      margin-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <img src="./App%20Iphone/assets/logo.png" alt="Bar Sergio's" class="logo" />
+    <div><span class="pill">CLUB DE SOCIOS · +500 PITICLINES</span></div>
+    <h1>App Oficial Bar Sergio's</h1>
+    <p>Acumula piticlines con cada consumición, consulta la carta en directo y canjea cañas, cafés y tapas gratis.</p>
+    <div id="redirectStatus" class="status"></div>
+
+    <a class="btn btn-android" href="https://play.google.com/store/apps/details?id=com.barsergios.fidelizacion">
+      🤖 Descargar en Google Play (Android)
+    </a>
+    <a class="btn btn-iphone" href="./App%20Iphone/">
+      🍎 Abrir App para iPhone (sin App Store)
+    </a>
+  </div>
+
+  <script>
+    (function () {
+      var ua = navigator.userAgent || '';
+      var isAndroid = /Android/i.test(ua);
+      var isIos = /iPhone|iPad|iPod/i.test(ua);
+      var status = document.getElementById('redirectStatus');
+
+      if (isAndroid) {
+        status.textContent = 'Detectado Android · Abriendo Google Play...';
+        setTimeout(function () {
+          window.location.href = 'https://play.google.com/store/apps/details?id=com.barsergios.fidelizacion';
+        }, 550);
+      } else if (isIos) {
+        status.textContent = 'Detectado iPhone · Abriendo App Bar Sergio\'s...';
+        setTimeout(function () {
+          window.location.replace('./App%20Iphone/');
+        }, 450);
+      }
+    })();
+  </script>
+</body>
+</html>

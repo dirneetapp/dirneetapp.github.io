@@ -1,0 +1,26 @@
+{
+  "name": "Bar Sergio's — Club de Socios",
+  "short_name": "Bar Sergio's",
+  "description": "Carnet digital VIP, piticlines, carta oficial, promociones y recompensas de Bar Sergio's.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0A0A0C",
+  "theme_color": "#0A0A0C",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
