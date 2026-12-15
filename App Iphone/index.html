@@ -56,10 +56,10 @@
     <!-- Banner inteligente para instalar en Pantalla de Inicio de iPhone -->
     <div id="iosInstallBanner" class="ios-install-banner hidden">
       <div class="ios-install-text">
-        <strong>📲 Instálala en tu iPhone</strong>
-        <span>Úsala a pantalla completa sin App Store</span>
+        <strong>📲 Instalar en tu iPhone</strong>
+        <span>Crea el acceso directo oficial con 1 botón</span>
       </div>
-      <button class="btn btn-neon btn-sm" onclick="openInstallModal()">Cómo hacerlo</button>
+      <button class="btn btn-neon btn-sm" onclick="openInstallModal()">Instalar</button>
     </div>
 
     <!-- PANTALLA 1: INICIO / CARNET -->
@@ -414,29 +414,48 @@
     </div>
   </div>
 
-  <!-- MODAL: GUÍA INSTALACIÓN IPHONE (SAFARI) -->
+  <!-- MODAL: INSTALAR ACCESO DIRECTO EN IPHONE -->
   <div id="installModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'installModal')">
     <div class="modal-box">
       <div class="row-between">
         <strong style="font-size:17px;">📲 Instalar en tu iPhone</strong>
         <button class="icon-pill-btn" onclick="closeModal('installModal')">✕</button>
       </div>
-      <p class="small muted mt-8">Añade <strong>Bar Sergio's</strong> a tu pantalla de inicio en 10 segundos (gratis y sin pasar por la App Store):</p>
 
-      <div class="step-row mt-12">
-        <div class="step-num">1</div>
-        <div class="small">Abre esta página en <strong>Safari</strong> y pulsa el botón <strong>Compartir ⬆️</strong> en la barra inferior de tu iPhone.</div>
-      </div>
-      <div class="step-row">
-        <div class="step-num">2</div>
-        <div class="small">Desliza hacia abajo y pulsa <strong>«Añadir a pantalla de inicio»</strong> (icono <strong>➕</strong>).</div>
-      </div>
-      <div class="step-row">
-        <div class="step-num">3</div>
-        <div class="small">Pulsa <strong>Añadir</strong> arriba a la derecha. ¡Listo! Ya tendrás el icono oficial de Bar Sergio's en tu iPhone.</div>
+      <div id="nonSafariWarning" style="display:none; margin-top:10px; padding:10px 12px; border-radius:12px; background:rgba(255,30,70,0.16); border:1px solid var(--red); font-size:12px; line-height:1.45;">
+        ⚠️ Estás abriendo el enlace desde un navegador interno (WhatsApp, Chrome o Instagram). Para crear el acceso directo en iPhone, ábrelo primero en <strong>Safari</strong> (icono de brújula 🧭 abajo a la derecha).
       </div>
 
-      <button class="btn btn-neon mt-12" onclick="closeModal('installModal')">Entendido</button>
+      <p class="small muted mt-8">Elige cómo quieres crear el acceso directo de <strong>Bar Sergio's</strong> en la pantalla de inicio de tu iPhone:</p>
+
+      <!-- OPCIÓN 1: BOTÓN DIRECTO (PERFIL APPLE WEB CLIP) -->
+      <div class="card card-neon mt-12" style="padding:14px; margin-bottom:12px;">
+        <strong style="font-size:14px; color:var(--neon);">⚡ Opción 1: Botón de Instalación Directa</strong>
+        <p class="small muted mt-8" style="margin-bottom:10px; line-height:1.4;">
+          Descarga el perfil de acceso directo de Apple y te crea el icono oficial de Bar Sergio's a pantalla completa:
+        </p>
+        <a id="btnDownloadIosProfile" href="./BarSergios.mobileconfig" type="application/x-apple-aspen-config" class="btn btn-neon" style="text-decoration:none;" onclick="onDownloadIosProfile()">
+          📲 Instalar Acceso Directo iPhone
+        </a>
+        <div class="small muted mt-8" style="line-height:1.4;">
+          Después pulsa <strong>Permitir</strong> ➜ abre <strong>Ajustes</strong> ➜ arriba verás <strong>Perfil descargado</strong> ➜ <strong>Instalar</strong>.
+        </div>
+      </div>
+
+      <!-- OPCIÓN 2: SAFARI MANUAL (SIN AJUSTES NI PIN) -->
+      <div class="card" style="padding:14px; margin-bottom:10px;">
+        <strong style="font-size:13.5px;">🧭 Opción 2: Directo en Safari (2 toques)</strong>
+        <div class="step-row mt-8" style="margin-bottom:6px;">
+          <div class="step-num">1</div>
+          <div class="small">En <strong>Safari</strong>, pulsa el botón <strong>Compartir ⬆️</strong> en la barra inferior.</div>
+        </div>
+        <div class="step-row" style="margin-bottom:0;">
+          <div class="step-num">2</div>
+          <div class="small">Toca <strong>«Añadir a pantalla de inicio» ➕</strong> y pulsa <strong>Añadir</strong>.</div>
+        </div>
+      </div>
+
+      <button class="btn btn-outline mt-8" onclick="closeModal('installModal')">Cerrar</button>
     </div>
   </div>
 

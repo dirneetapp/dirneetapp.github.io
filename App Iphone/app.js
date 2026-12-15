@@ -140,7 +140,16 @@ window.closeModalOnBackdrop = function (e, id) {
 };
 
 window.openInstallModal = function () {
+  const ua = window.navigator.userAgent || '';
+  const isIos = /iPhone|iPad|iPod/i.test(ua);
+  const isNotSafariOnIos = isIos && (/CriOS|FxiOS|EdgiOS|WhatsApp|FBAN|FBAV|Instagram|Line/i.test(ua) || !/Safari/i.test(ua));
+  const warn = document.getElementById('nonSafariWarning');
+  if (warn) warn.style.display = isNotSafariOnIos ? 'block' : 'none';
   openModal('installModal');
+};
+
+window.onDownloadIosProfile = function () {
+  showToast('📲 Pulsa Permitir y luego ve a Ajustes → Perfil descargado → Instalar');
 };
 
 // --- iOS PWA Install Detection ---
@@ -281,17 +290,9 @@ window.signInWithGoogle = async function () {
   const provider = new firebase.auth.GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
 
-  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-  const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-
   try {
-    // En iOS PWA standalone los popups a veces quedan bloqueados -> usar redirect directo
-    if (isIos && isStandalone) {
-      showToast('Abriendo acceso con Google...');
-      await auth.signInWithRedirect(provider);
-      return;
-    }
-
+    // Usar signInWithPopup primero (en iOS Safari 16+ funciona mucho mejor que redirect,
+    // ya que Safari ITP bloquea cookies cross-domain de firebaseapp.com en redirects)
     const result = await auth.signInWithPopup(provider);
     closeModal('authModal');
     if (result && result.user) {
