@@ -142,19 +142,45 @@ window.closeModalOnBackdrop = function (e, id) {
 window.openInstallModal = function () {
   const ua = window.navigator.userAgent || '';
   const isIos = /iPhone|iPad|iPod/i.test(ua);
-  const isNotSafariOnIos = isIos && (/CriOS|FxiOS|EdgiOS|WhatsApp|FBAN|FBAV|Instagram|Line/i.test(ua) || !/Safari/i.test(ua));
-  const warn = document.getElementById('nonSafariWarning');
-  if (warn) warn.style.display = isNotSafariOnIos ? 'block' : 'none';
+  const isChromeIos = isIos && /CriOS/i.test(ua);
+  const isInAppBrowser = isIos && /WhatsApp|FBAN|FBAV|Instagram|Line|TikTok/i.test(ua);
+
+  const warn = document.getElementById('inAppBrowserWarning');
+  const chromePtr = document.getElementById('chromeIosPointerTop');
+  const safariPtr = document.getElementById('safariIosPointerBottom');
+  const step1 = document.getElementById('installStep1Text');
+  const title = document.getElementById('installModalTitle');
+
+  if (warn) warn.style.display = isInAppBrowser ? 'block' : 'none';
+
+  const shareSvg = `<span class="ios-share-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></span>`;
+
+  if (isChromeIos) {
+    if (title) title.textContent = '📲 Añadir desde Chrome (iPhone)';
+    if (chromePtr) chromePtr.style.display = 'block';
+    if (safariPtr) safariPtr.style.display = 'none';
+    if (step1) {
+      step1.innerHTML = `En <strong>Chrome</strong>, pulsa el botón <strong>Compartir</strong> ${shareSvg} situado en la <strong>barra superior derecha</strong> (junto a la dirección web).`;
+    }
+  } else {
+    if (title) title.textContent = '📲 Añadir a tu iPhone';
+    if (chromePtr) chromePtr.style.display = 'none';
+    if (safariPtr) safariPtr.style.display = isInAppBrowser ? 'none' : 'block';
+    if (step1) {
+      step1.innerHTML = `Pulsa el botón <strong>Compartir</strong> ${shareSvg} en la barra inferior de <strong>Safari</strong> (o arriba a la derecha si usas <strong>Chrome</strong>).`;
+    }
+  }
+
   openModal('installModal');
 };
 
-window.copyAppUrlForSafari = async function () {
+window.copyAppUrlForBrowser = async function () {
   const url = window.location.href;
   try {
     await navigator.clipboard.writeText(url);
-    showToast('✅ Enlace copiado. Abre Safari y pégalo en la barra superior.');
+    showToast('✅ Enlace copiado. Ábrelo en Safari o Chrome y pulsa Compartir.');
   } catch (_) {
-    prompt('Copia este enlace y ábrelo en Safari:', url);
+    prompt('Copia este enlace y ábrelo en Safari o Chrome:', url);
   }
 };
 

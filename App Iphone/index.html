@@ -57,7 +57,7 @@
     <div id="iosInstallBanner" class="ios-install-banner hidden">
       <div class="ios-install-text">
         <strong>📲 Añádela a tu iPhone</strong>
-        <span>2 toques en Safari · Sin App Store</span>
+        <span>2 toques en Safari o Chrome · Sin App Store</span>
       </div>
       <button class="btn btn-neon btn-sm" onclick="openInstallModal()">Instalar</button>
     </div>
@@ -414,44 +414,49 @@
     </div>
   </div>
 
-  <!-- MODAL: INSTALAR ACCESO DIRECTO EN IPHONE (SAFARI) -->
+  <!-- MODAL: INSTALAR ACCESO DIRECTO EN IPHONE (SAFARI Y CHROME iOS) -->
   <div id="installModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'installModal')">
     <div class="modal-box">
       <div class="row-between">
-        <strong style="font-size:17px;">📲 Añadir a tu iPhone</strong>
+        <strong id="installModalTitle" style="font-size:17px;">📲 Añadir a tu iPhone</strong>
         <button class="icon-pill-btn" onclick="closeModal('installModal')">✕</button>
       </div>
 
-      <div id="nonSafariWarning" style="display:none; margin-top:10px; padding:12px; border-radius:14px; background:rgba(255,30,70,0.16); border:1px solid var(--red); font-size:12.5px; line-height:1.45;">
-        ⚠️ Estás abriendo esto desde <strong>WhatsApp, Chrome o Instagram</strong>. En iPhone, el acceso directo solo se puede crear desde <strong>Safari</strong>.
-        <button type="button" class="btn btn-neon btn-sm mt-8" style="width:100%;" onclick="copyAppUrlForSafari()">
-          📋 Copiar enlace para pegar en Safari
+      <div id="inAppBrowserWarning" style="display:none; margin-top:10px; padding:12px; border-radius:14px; background:rgba(255,30,70,0.16); border:1px solid var(--red); font-size:12.5px; line-height:1.45;">
+        ⚠️ Estás dentro del navegador interno de <strong>WhatsApp / Instagram / Facebook</strong>. Pulsa el icono de abrir en tu navegador (<strong>Safari</strong> o <strong>Chrome</strong>) o copia el enlace:
+        <button type="button" class="btn btn-neon btn-sm mt-8" style="width:100%;" onclick="copyAppUrlForBrowser()">
+          📋 Copiar enlace para Safari / Chrome
         </button>
       </div>
 
       <p class="small muted mt-8">Crea el icono oficial de <strong>Bar Sergio's</strong> en tu pantalla de inicio en solo <strong>2 toques</strong> (sin App Store y sin pedir contraseñas):</p>
 
+      <div id="chromeIosPointerTop" class="safari-pointer-wrap" style="display:none; margin-top:8px; margin-bottom:8px;">
+        <div class="safari-bounce-arrow">↗️</div>
+        <div>En Chrome iPhone, el botón Compartir está arriba a la derecha</div>
+      </div>
+
       <div class="step-row mt-12">
         <div class="step-num">1</div>
-        <div class="small">
-          En <strong>Safari</strong>, pulsa el botón <strong>Compartir</strong>
+        <div id="installStep1Text" class="small">
+          Pulsa el botón <strong>Compartir</strong>
           <span class="ios-share-icon" aria-hidden="true">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>
             </svg>
           </span>
-          en la barra inferior de tu iPhone.
+          en la barra inferior de <strong>Safari</strong> (o arriba a la derecha si usas <strong>Chrome</strong>).
         </div>
       </div>
 
       <div class="step-row">
         <div class="step-num">2</div>
         <div class="small">
-          Desliza un poco hacia abajo y toca <strong>«Añadir a pantalla de inicio» ➕</strong> y luego <strong>Añadir</strong>.
+          Desliza un poco hacia abajo, toca <strong>«Añadir a pantalla de inicio» ➕</strong> y pulsa <strong>Añadir</strong>.
         </div>
       </div>
 
-      <div class="safari-pointer-wrap">
+      <div id="safariIosPointerBottom" class="safari-pointer-wrap">
         <div>Pulsa el icono Compartir de Safari justo aquí abajo</div>
         <div class="safari-bounce-arrow">⬇️</div>
       </div>
