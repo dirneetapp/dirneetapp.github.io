@@ -171,6 +171,19 @@ function initFirebase() {
 
   listenPublicCollections();
 
+  // Procesar resultado si regresamos de Google Sign-In por redirect (iOS Safari / PWA)
+  auth.getRedirectResult()
+    .then(async (result) => {
+      if (result && result.user) {
+        await ensureGoogleUserProfile(result.user);
+      }
+    })
+    .catch((e) => {
+      if (e && e.code !== 'auth/no-auth-event') {
+        showToast(mapGoogleAuthError(e), true);
+      }
+    });
+
   auth.onAuthStateChanged(async (user) => {
     clearUserListeners();
     state.user = user || null;
@@ -193,9 +206,114 @@ function initFirebase() {
       }
     } catch (_) {}
 
+    // Si entró con Google y aún no tiene documento en Firestore, crearlo con +50 ptc
+    await ensureGoogleUserProfile(user, true);
+
     listenUserCollections(user.uid);
   });
 }
+
+function mapGoogleAuthError(e) {
+  if (!e) return 'No se pudo iniciar sesión con Google.';
+  if (e.code === 'auth/unauthorized-domain') {
+    return 'Autoriza el dominio dirneetapp.github.io en Firebase Console → Authentication → Settings.';
+  }
+  if (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request') {
+    return 'Inicio de sesión con Google cancelado.';
+  }
+  return e.message || 'Error al acceder con Google.';
+}
+
+async function ensureGoogleUserProfile(user, silentIfExists = false) {
+  if (!user || !db) return;
+  try {
+    const userRef = db.collection('users').doc(user.uid);
+    const snap = await userRef.get();
+    if (snap.exists) {
+      if (!silentIfExists) {
+        showToast(`👋 ¡Hola de nuevo, ${snap.data()?.name || user.displayName || 'Socio'}!`);
+      }
+      return;
+    }
+
+    const now = Date.now();
+    const memberNumber = '#BS-' + Math.floor(1000 + Math.random() * 9000);
+    const displayName = (user.displayName || '').trim() || (user.email ? user.email.split('@')[0] : 'Socio Sergio\'s');
+
+    await db.collection('deleted_users').doc(user.uid).delete().catch(() => {});
+    await userRef.set({
+      uid: user.uid,
+      name: displayName,
+      email: (user.email || '').trim().toLowerCase(),
+      phone: (user.phoneNumber || '').trim(),
+      points: 50,
+      nextTierPoints: 5000,
+      tier: 'Amigo de Barra',
+      memberNumber,
+      notificationsEnabled: true,
+      language: 'Español',
+      birthDate: '',
+      lastWheelSpinTimestamp: 0,
+      createdAt: now
+    });
+
+    await userRef.collection('history').add({
+      id: 'h_welcome_' + now,
+      dateText: 'Hoy',
+      title: '🎉 Regalo de Bienvenida Club Sergio\'s',
+      price: 0,
+      pointsChange: 50,
+      category: 'TODO',
+      timestamp: now
+    });
+
+    showToast('🎉 ¡Bienvenido con Google! +50 piticlines añadidos a tu carnet.');
+  } catch (e) {
+    console.error('Error creating Google profile:', e);
+  }
+}
+
+window.signInWithGoogle = async function () {
+  if (!auth) {
+    showToast('Conectando con Firebase, inténtalo en un segundo...', true);
+    return;
+  }
+  const provider = new firebase.auth.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+
+  try {
+    // En iOS PWA standalone los popups a veces quedan bloqueados -> usar redirect directo
+    if (isIos && isStandalone) {
+      showToast('Abriendo acceso con Google...');
+      await auth.signInWithRedirect(provider);
+      return;
+    }
+
+    const result = await auth.signInWithPopup(provider);
+    closeModal('authModal');
+    if (result && result.user) {
+      await ensureGoogleUserProfile(result.user);
+    }
+  } catch (e) {
+    if (
+      e.code === 'auth/popup-blocked' ||
+      e.code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      try {
+        showToast('Redirigiendo a Google...');
+        await auth.signInWithRedirect(provider);
+        return;
+      } catch (redirectErr) {
+        showToast(mapGoogleAuthError(redirectErr), true);
+        return;
+      }
+    }
+    showToast(mapGoogleAuthError(e), true);
+  }
+};
 
 function clearUserListeners() {
   state.unsubs.forEach((u) => { try { u(); } catch (_) {} });
