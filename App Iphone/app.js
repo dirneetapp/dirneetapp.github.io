@@ -492,10 +492,13 @@ function listenPublicCollections() {
     renderRewards();
   });
 
-  // 4. Promociones
+  // 4. Promociones (con programación de días, horario y fechas)
   db.collection('promotions').onSnapshot((snaps) => {
     state.promotions = snaps.docs.map((doc) => {
       const d = doc.data() || {};
+      const validDays = Array.isArray(d.validDays) && d.validDays.length
+        ? d.validDays.map(Number).filter((n) => n >= 1 && n <= 7)
+        : [1, 2, 3, 4, 5, 6, 7];
       return {
         id: d.id || doc.id,
         title: d.title || '',
@@ -506,6 +509,13 @@ function listenPublicCollections() {
         validUntil: d.validUntil || '',
         isHero: !!d.isHero,
         isActive: d.isActive !== false,
+        scheduleEnabled: !!d.scheduleEnabled,
+        validDays,
+        startTime: d.startTime || '',
+        endTime: d.endTime || '',
+        startDate: d.startDate || '',
+        endDate: d.endDate || '',
+        hideOutsideSchedule: d.hideOutsideSchedule !== false,
         order: Number(d.order ?? d.updatedAt ?? 0)
       };
     }).filter((p) => p.title && p.isActive).sort((a, b) => a.order - b.order);
@@ -1045,9 +1055,68 @@ function renderHomeAds() {
   `;
 }
 
+function parseHhMm(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const parts = raw.trim().split(':');
+  if (parts.length !== 2) return null;
+  const h = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10);
+  if (Number.isNaN(h) || Number.isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+function getTodayYmd(now) {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function isPromoInScheduleNow(p) {
+  if (!p || !p.isActive) return false;
+  if (!p.scheduleEnabled) return true;
+
+  const now = new Date();
+  const todayYmd = getTodayYmd(now);
+  if (p.endDate && todayYmd > p.endDate) return false;
+  if (p.startDate && todayYmd < p.startDate) return false;
+
+  const jsDay = now.getDay(); // 0=Dom..6=Sab
+  const isoDay = jsDay === 0 ? 7 : jsDay;
+  if (Array.isArray(p.validDays) && p.validDays.length && !p.validDays.includes(isoDay)) {
+    return false;
+  }
+
+  const startMin = parseHhMm(p.startTime);
+  const endMin = parseHhMm(p.endTime);
+  if (startMin !== null || endMin !== null) {
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    if (startMin !== null && endMin !== null) {
+      const inWin = startMin <= endMin
+        ? (nowMin >= startMin && nowMin <= endMin)
+        : (nowMin >= startMin || nowMin <= endMin);
+      if (!inWin) return false;
+    } else if (startMin !== null && nowMin < startMin) {
+      return false;
+    } else if (endMin !== null && nowMin > endMin) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isPromoVisibleNow(p) {
+  if (!p || !p.isActive) return false;
+  if (!p.scheduleEnabled) return true;
+  const todayYmd = getTodayYmd(new Date());
+  if (p.endDate && todayYmd > p.endDate) return false;
+  return p.hideOutsideSchedule ? isPromoInScheduleNow(p) : true;
+}
+
 function renderHomeHeroPromo() {
   const box = document.getElementById('homeHeroPromoContainer');
-  const hero = state.promotions.find((p) => p.isHero) || state.promotions[0];
+  const inEffect = state.promotions.filter(isPromoInScheduleNow);
+  const hero = inEffect.find((p) => p.isHero) || inEffect[0];
   if (!hero) { box.innerHTML = ''; return; }
   box.innerHTML = `
     <div class="card card-red" style="cursor:pointer;" onclick="navigateTo('promotions')">
@@ -1167,26 +1236,30 @@ function renderRewards() {
 
 function renderPromotions() {
   const container = document.getElementById('promotionsListContainer');
-  if (!state.promotions.length) {
+  const visible = state.promotions.filter(isPromoVisibleNow);
+  if (!visible.length) {
     container.innerHTML = `
       <div class="empty-box">
         <div class="empty-ico">🔥</div>
-        <strong>Sin promociones activas hoy</strong>
-        <p>¡Pronto lanzaremos nuevas ofertas en barra!</p>
+        <strong>Sin promociones activas en este horario</strong>
+        <p>¡Pronto lanzaremos o activaremos nuevas ofertas en barra!</p>
       </div>`;
     return;
   }
-  container.innerHTML = state.promotions.map((p) => `
-    <div class="card ${p.isHero ? 'card-red' : ''}">
+  container.innerHTML = visible.map((p) => {
+    const activeNow = isPromoInScheduleNow(p);
+    return `
+    <div class="card ${p.isHero && activeNow ? 'card-red' : ''}">
       <div class="row-between">
-        <span class="tag ${p.isHero ? 'tag-red' : 'tag-neon'}">${esc(p.discountTag)}</span>
-        <span class="small muted">${esc(p.validUntil)}</span>
+        <span class="tag ${p.isHero && activeNow ? 'tag-red' : 'tag-neon'}">${esc(p.discountTag)}</span>
+        <span class="small muted">${activeNow ? esc(p.validUntil) : '⏰ Próxima · ' + esc(p.validUntil)}</span>
       </div>
       <div style="font-size:17px; font-weight:900; margin-top:8px;">${esc(p.iconEmoji)} ${esc(p.title)}</div>
       <div class="small" style="margin-top:4px; font-weight:700;">${esc(p.subtitle)}</div>
       <div class="small muted mt-8" style="line-height:1.45;">${esc(p.description)}</div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 }
 
 function renderEvents() {
@@ -1338,6 +1411,12 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
   initFirebase();
+
+  // Re-evaluar horarios de promociones cada 30s
+  setInterval(() => {
+    renderHomeHeroPromo();
+    renderPromotions();
+  }, 30000);
 
   setTimeout(() => {
     document.getElementById('splash')?.classList.add('hidden');
