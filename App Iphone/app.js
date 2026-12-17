@@ -50,6 +50,8 @@ const state = {
   tableServiceEnabled: true,
   adsEnabled: true,
   adBanners: [],
+  adBannerIndex: 0,
+  adCarouselTimer: null,
   authMode: 'login',
   selectedRating: 5,
   unsubs: []
@@ -1035,24 +1037,122 @@ function renderProfileAndHome() {
   if (document.activeElement !== bdayInput) bdayInput.value = p.birthDate || '';
 }
 
-function renderHomeAds() {
+function stopAdCarousel() {
+  if (state.adCarouselTimer) {
+    clearInterval(state.adCarouselTimer);
+    state.adCarouselTimer = null;
+  }
+}
+
+function startAdCarousel() {
+  stopAdCarousel();
+  if (!state.adsEnabled || state.adBanners.length <= 1) return;
+  state.adCarouselTimer = setInterval(() => {
+    if (!state.adsEnabled || state.adBanners.length <= 1) {
+      stopAdCarousel();
+      return;
+    }
+    state.adBannerIndex = (state.adBannerIndex + 1) % state.adBanners.length;
+    renderCurrentAdSlide();
+  }, 4500);
+}
+
+window.selectAdSlide = function (idx) {
+  if (!state.adBanners.length) return;
+  state.adBannerIndex = ((idx % state.adBanners.length) + state.adBanners.length) % state.adBanners.length;
+  renderCurrentAdSlide();
+  startAdCarousel();
+};
+
+window.handleAdBannerClick = function (idx) {
+  const ad = state.adBanners[idx];
+  if (!ad || !ad.targetUrl) return;
+  const url = String(ad.targetUrl).trim();
+  if (!url) return;
+  if (url.startsWith('app://')) {
+    const target = url.replace('app://', '').toLowerCase();
+    if (target.includes('menu')) navigateTo('menu');
+    else if (target.includes('reward')) navigateTo('rewards');
+    else if (target.includes('promo')) navigateTo('promotions');
+    else if (target.includes('event')) navigateTo('events');
+    else if (target.includes('notice') || target.includes('news')) navigateTo('notices');
+    else navigateTo('profile');
+  } else if (url.startsWith('http://') || url.startsWith('https://')) {
+    window.open(url, '_blank', 'noopener');
+  }
+};
+
+function renderCurrentAdSlide() {
   const box = document.getElementById('homeAdContainer');
+  if (!box) return;
   if (!state.adsEnabled || !state.adBanners.length) {
     box.innerHTML = '';
     return;
   }
-  const ad = state.adBanners[0];
+  if (state.adBannerIndex >= state.adBanners.length) {
+    state.adBannerIndex = 0;
+  }
+  const idx = state.adBannerIndex;
+  const ad = state.adBanners[idx];
   const img = toImgSrc(ad.imageBase64OrUrl);
+  const accent = /^#[0-9A-Fa-f]{6}$/.test((ad.accentColorHex || '').trim())
+    ? ad.accentColorHex.trim()
+    : '#8CFF00';
+
+  const dotsHtml = state.adBanners.length > 1
+    ? `<div class="ad-dots">${state.adBanners.map((_, i) => `
+        <button type="button" class="ad-dot ${i === idx ? 'active' : ''}" aria-label="Banner ${i + 1}" onclick="selectAdSlide(${i})"></button>
+      `).join('')}</div>`
+    : '';
+
   box.innerHTML = `
-    <div class="ad-card">
-      ${img ? `<img src="${esc(img)}" alt="${esc(ad.title)}" />` : ''}
-      <div class="ad-body">
-        <span class="tag tag-neon">${esc(ad.sponsorTag || 'DESTACADO')}</span>
-        <div style="font-size:15px; font-weight:900; margin-top:6px;">${esc(ad.title)}</div>
-        <div class="small muted" style="margin-top:3px;">${esc(ad.subtitle)}</div>
+    <div class="ad-carousel" id="adCarouselTouch">
+      <div class="ad-card" style="border-color:${accent}88; ${ad.targetUrl ? 'cursor:pointer;' : ''}" ${ad.targetUrl ? `onclick="handleAdBannerClick(${idx})"` : ''}>
+        ${img ? `<img src="${esc(img)}" alt="${esc(ad.title)}" />` : ''}
+        <div class="ad-body">
+          <div class="row-between">
+            <span class="tag" style="background:${accent}26; color:${accent};">${esc(ad.sponsorTag || 'DESTACADO')}</span>
+            ${ad.ctaText && ad.targetUrl ? `<span class="small" style="color:${accent}; font-weight:800;">${esc(ad.ctaText)} ➜</span>` : ''}
+          </div>
+          <div style="font-size:15px; font-weight:900; margin-top:6px;">${esc(ad.title)}</div>
+          ${ad.subtitle ? `<div class="small muted" style="margin-top:3px;">${esc(ad.subtitle)}</div>` : ''}
+        </div>
       </div>
+      ${dotsHtml}
     </div>
   `;
+
+  // Deslizamiento táctil (swipe) para iPhone
+  if (state.adBanners.length > 1) {
+    const touchEl = document.getElementById('adCarouselTouch');
+    let startX = 0;
+    if (touchEl) {
+      touchEl.addEventListener('touchstart', (e) => {
+        startX = e.touches[0]?.clientX || 0;
+      }, { passive: true });
+      touchEl.addEventListener('touchend', (e) => {
+        const endX = e.changedTouches[0]?.clientX || 0;
+        const delta = endX - startX;
+        if (Math.abs(delta) > 40) {
+          selectAdSlide(delta < 0 ? state.adBannerIndex + 1 : state.adBannerIndex - 1);
+        }
+      }, { passive: true });
+    }
+  }
+}
+
+function renderHomeAds() {
+  if (!state.adsEnabled || !state.adBanners.length) {
+    stopAdCarousel();
+    const box = document.getElementById('homeAdContainer');
+    if (box) box.innerHTML = '';
+    return;
+  }
+  if (state.adBannerIndex >= state.adBanners.length) {
+    state.adBannerIndex = 0;
+  }
+  renderCurrentAdSlide();
+  startAdCarousel();
 }
 
 function parseHhMm(raw) {

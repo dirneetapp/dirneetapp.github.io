@@ -618,24 +618,54 @@ body {
 .tag-red { background: var(--red-soft); color: var(--red-light); }
 .tag-gold { background: rgba(255, 215, 0, 0.16); color: var(--gold); }
 
-/* Ad Banner */
+/* Ad Banner Carousel */
+.ad-carousel {
+  position: relative;
+  margin-bottom: 14px;
+}
+
 .ad-card {
   border-radius: 18px;
   overflow: hidden;
   background: var(--surface);
   border: 1px solid rgba(140, 255, 0, 0.45);
-  margin-bottom: 14px;
+  transition: opacity 0.28s ease, transform 0.28s ease;
+  animation: fadeSlide 0.3s ease;
 }
 
 .ad-card img {
   width: 100%;
-  max-height: 145px;
+  max-height: 155px;
   object-fit: cover;
   display: block;
 }
 
 .ad-body {
   padding: 12px 14px;
+}
+
+.ad-dots {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.ad-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  border: none;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.28);
+  cursor: pointer;
+  transition: all 0.22s ease;
+}
+
+.ad-dot.active {
+  width: 20px;
+  background: var(--neon);
 }
 
 /* Bottom Navigation Bar */
