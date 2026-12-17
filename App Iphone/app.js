@@ -1120,9 +1120,8 @@ function renderHomeHeroPromo() {
   if (!hero) { box.innerHTML = ''; return; }
   box.innerHTML = `
     <div class="card card-red" style="cursor:pointer;" onclick="navigateTo('promotions')">
-      <div class="row-between">
+      <div>
         <span class="tag tag-red">${esc(hero.discountTag)}</span>
-        <span class="small muted">${esc(hero.validUntil)}</span>
       </div>
       <div style="font-size:17px; font-weight:900; margin-top:8px;">${esc(hero.iconEmoji)} ${esc(hero.title)}</div>
       <div class="small muted mt-8">${esc(hero.subtitle)}</div>
@@ -1250,9 +1249,8 @@ function renderPromotions() {
     const activeNow = isPromoInScheduleNow(p);
     return `
     <div class="card ${p.isHero && activeNow ? 'card-red' : ''}">
-      <div class="row-between">
+      <div>
         <span class="tag ${p.isHero && activeNow ? 'tag-red' : 'tag-neon'}">${esc(p.discountTag)}</span>
-        <span class="small muted">${activeNow ? esc(p.validUntil) : '⏰ Próxima · ' + esc(p.validUntil)}</span>
       </div>
       <div style="font-size:17px; font-weight:900; margin-top:8px;">${esc(p.iconEmoji)} ${esc(p.title)}</div>
       <div class="small" style="margin-top:4px; font-weight:700;">${esc(p.subtitle)}</div>
