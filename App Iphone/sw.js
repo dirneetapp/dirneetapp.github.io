@@ -1,9 +1,9 @@
-const CACHE_NAME = 'bar-sergios-iphone-pwa-v10';
+const CACHE_NAME = 'bar-sergios-iphone-pwa-v11';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
+  './styles.css?v=11',
+  './app.js?v=11',
   './manifest.json',
   './assets/icon-512.png',
   './assets/apple-touch-icon.png',
@@ -27,14 +27,17 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Network-first para que los cambios publicados se reflejen al instante
+// Network-first sin caché HTTP intermedia para que iOS PWA reciba cambios al instante
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
+  const isCodeFile = /\.(html|js|css|json)$/i.test(url.pathname) || url.pathname.endsWith('/');
+  const fetchOpts = isCodeFile ? { cache: 'no-store' } : {};
+
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, fetchOpts)
       .then((response) => {
         const clone = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));

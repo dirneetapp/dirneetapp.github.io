@@ -568,7 +568,7 @@ function listenPublicCollections() {
       state.adsEnabled = d.adsEnabled !== false;
       const rawAds = Array.isArray(d.adBanners) ? d.adBanners : [];
       state.adBanners = rawAds
-        .filter((b) => b && b.isActive !== false && b.title)
+        .filter((b) => b && b.isActive !== false && (String(b.title || '').trim() || String(b.imageBase64OrUrl || '').trim()))
         .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
     }
     const tableTile = document.getElementById('tileTableService');
@@ -1105,18 +1105,26 @@ function renderCurrentAdSlide() {
       `).join('')}</div>`
     : '';
 
+  const hasTextContent = Boolean(
+    String(ad.title || '').trim() ||
+    String(ad.subtitle || '').trim() ||
+    (String(ad.ctaText || '').trim() && String(ad.targetUrl || '').trim())
+  );
+
   box.innerHTML = `
     <div class="ad-carousel" id="adCarouselTouch">
       <div class="ad-card" style="border-color:${accent}88; ${ad.targetUrl ? 'cursor:pointer;' : ''}" ${ad.targetUrl ? `onclick="handleAdBannerClick(${idx})"` : ''}>
-        ${img ? `<img src="${esc(img)}" alt="${esc(ad.title)}" />` : ''}
-        <div class="ad-body">
-          <div class="row-between">
-            <span class="tag" style="background:${accent}26; color:${accent};">${esc(ad.sponsorTag || 'DESTACADO')}</span>
-            ${ad.ctaText && ad.targetUrl ? `<span class="small" style="color:${accent}; font-weight:800;">${esc(ad.ctaText)} ➜</span>` : ''}
+        ${img ? `<img src="${esc(img)}" alt="${esc(ad.title || 'Publicidad Bar Sergios')}" />` : ''}
+        ${hasTextContent ? `
+          <div class="ad-body">
+            <div class="row-between">
+              ${ad.sponsorTag ? `<span class="tag" style="background:${accent}26; color:${accent};">${esc(ad.sponsorTag)}</span>` : '<span></span>'}
+              ${ad.ctaText && ad.targetUrl ? `<span class="small" style="color:${accent}; font-weight:800;">${esc(ad.ctaText)} ➜</span>` : ''}
+            </div>
+            ${ad.title ? `<div style="font-size:15px; font-weight:900; margin-top:6px;">${esc(ad.title)}</div>` : ''}
+            ${ad.subtitle ? `<div class="small muted" style="margin-top:3px;">${esc(ad.subtitle)}</div>` : ''}
           </div>
-          <div style="font-size:15px; font-weight:900; margin-top:6px;">${esc(ad.title)}</div>
-          ${ad.subtitle ? `<div class="small muted" style="margin-top:3px;">${esc(ad.subtitle)}</div>` : ''}
-        </div>
+        ` : ''}
       </div>
       ${dotsHtml}
     </div>
@@ -1505,7 +1513,9 @@ window.addEventListener('DOMContentLoaded', () => {
   setupIosInstallPrompt();
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=11')
+      .then((reg) => { try { reg.update(); } catch (_) {} })
+      .catch(() => {});
   }
 
   initFirebase();
